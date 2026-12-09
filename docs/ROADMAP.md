@@ -3,7 +3,8 @@
 The shared plan for reaching the product described in the README, for people and agents alike.
 `docs/STATUS.md` says what works today; this file says what comes next, who owns it and what an
 agent may pick up; [roadmap-history.md](roadmap-history.md) keeps what's finished. Rebuilt on
-2026-11-02 from `main` at `2e4afc5`, with v0.3.0 the latest release.
+2026-11-02 from `main` at `2e4afc5`. The release state (R5.1 and the phase table) was refreshed on
+2026-12-07: v0.6.1 is the latest published release and v0.7.0 is a draft.
 
 ## How to use this file
 
@@ -53,7 +54,7 @@ The project should be easy to fork and bend. New features land behind a seam, no
 | M1 Extensibility | Seams for target kinds, checks, builders, asset providers, engines, plugins | maintainers | Done, except engine pins (R1.5) |
 | M2 Product completeness | Every kind of target gets study → build → check → refine with a real check | maintainers | Websites complete; apps and games build and run; API-key builds have never run live (R5.5); agents other than Claude Code are only partly wired (R2.2) |
 | M3 Engine depth | More tools, and the known partial ones | open | 314 tools; the open lane |
-| M4 Release | Packaging, signing, a managed tier | maintainers | v0.3.0 released, signed, on every platform; a macOS CLI question and the managed tier remain |
+| M4 Release | Packaging and signing | maintainers | v0.3.0 released, signed, on every platform; a macOS CLI question remains |
 | M5 Works for real people | What people hit now that the project is public | maintainers | Comes first |
 
 ## Open work
@@ -72,7 +73,7 @@ Issues are ranked by people affected and how badly, after leaving out what's alr
 
 | Phase | Item | Depends on | Why here |
 |---|---|---|---|
-| 0 Ship | R5.1 The next release | — | The Windows start-up crash and a build-breaking resume bug are fixed on `main` but not released |
+| 0 Ship | R5.1 The next release | — | v0.7.0 is a draft built from `release` (`0f79f1e`); publishing waits for the packaged Deep-build check on macOS and Windows |
 | 0 | R5.2 Keeping contributions moving | — | `main` isn't protected, first-time contributors' CI is held, and a waiting PR fixes a safety bug |
 | 1 Builds that work | R5.3 A builder that can't make progress stops | — | Costs people money or quota on every backend; small |
 | 1 | R5.4 Local models can build | R5.3 *(soft)* | Largest open gap, with no fix anywhere yet |
@@ -88,17 +89,18 @@ Issues are ranked by people affected and how badly, after leaving out what's alr
 | 3 | R2.13 Right-to-left languages | — | Open to anyone at any time; most lines stand alone |
 | 3 | R1.5 | — | Small leftovers |
 | Any | M3: R3.3, R3.9, R3.11 | — | Open lane |
-| Later | R4.1 macOS CLI, R4.2 Managed tier | **decision** | Not before M5 |
+| Later | R4.1 macOS CLI | **decision** | Not before M5 |
 
 ---
 
 ## M5 Works for real people
 
 ### R5.1 The next release
-Owner: maintainers · Status: todo
-Two reported failures, the Windows start-up crash (#414) and a builder resuming another's
-session (#471), are fixed on `main` and still broken for everyone on 0.3.0. This is the
-cheapest help we can give anyone, so nothing below should hold it up for long.
+Owner: maintainers · Status: in progress
+The Windows start-up crash (#414) and a builder resuming another's session (#471) shipped in
+v0.4.0; the latest published release is v0.6.1. The workspace version on `main` is 0.7.0 and a
+draft release, v0.7.0, exists. Publishing it is the cheapest help we can still give anyone, so
+nothing below should hold it up for long.
 - [x] #490 merged (`549ae5e`) with the CLI fix the review asked for: a string-or-object input is
       `any`, so a JSON object given to `--left` stays an object (tested both ways). What it reports
       is 0.2.0's, fixed by #93 (`f6725c2`): on Windows the
@@ -106,12 +108,11 @@ cheapest help we can give anyone, so nothing below should hold it up for long.
       approval tool, which Claude Code doesn't list but calls), and a real Deep build reached Ready
       with `core_action_approve` answering five prompts. The reporter was asked for `--version`.
       macOS is still owed (R5.7)
-- [ ] Cut the next release (`docs/releasing.md`). The version is 0.4.0 (#526) and `main` at
-      `fb7ac86` is green, but pushing `release` is refused: its ruleset blocks every update and
-      lists no one who may bypass it. A maintainer who can push it (or adds a bypass) goes next.
-      0.3.0 lacks `0748ef1` (#414: Windows starts DX12 only, the crash behind "it won't open"),
-      `1e8f661` (#471: a builder never continues another builder's session) and `3357daf` (#430:
-      Claude Code's message on stdin)
+- [ ] Cut the next release (`docs/releasing.md`). The v0.7.0 draft was built from `release` at
+      `0f79f1e` (50 assets), and `release` has since diverged from `main`: bring `main` into it,
+      let the draft finish, run the packaged Deep-build check on macOS and on Windows, and only
+      then publish. A full-app test of `main` on Windows 11 passed on 2026-12-06, but it ran from
+      source, not from the packages, so it does not replace that check. macOS is still owed (R5.7)
 - [ ] See that the launcher offers the new version: #74, #104 and #420 installed through it, and
       nothing in this repository says how it picks one
 - [ ] After it ships, close what it fixes: #166, #346, #420, #478. #74, #104 and #222 give no
@@ -1366,6 +1367,9 @@ Owner: maintainers · Status: in progress
 
 ### R2.2 More coding agents
 Owner: open · Status: in progress
+- [x] Show Codex's native checklist snapshots in the existing plan card, preserving completion
+      flags and the saved feed without inventing an active step (#2854).
+      — claimed: dodgydave67, branch bugfix/r2.2-codex-live-checklist
 - [x] Insert a missing YAML server table before an explicit document end marker.
       — claimed: Plastic-time, branch rrfz/bugfix-r2.2-yaml-document-end
 - [x] Find Codex bundled with ChatGPT.app/Codex.app after a macOS Dock launch, and
@@ -2918,26 +2922,20 @@ per PR.
 
 ### R2.13 Right-to-left interface languages
 Owner: maintainers · Status: in progress
-First right-to-left language support (Hebrew and the shared RTL text, wrapping, and font pipeline).
-- [x] Core right-to-left UI support: `is_rtl_code`/`is_rtl` detection, legacy `iw` → `he`
-      normalisation, visual RTL reordering in UI labels and widgets (`tr()`/`trf()` kept in
-      logical reading order for accessibility, search, and native menus), logical-before-visual
-      wrapping (`wrapped_label`) for egui 0.36, RTL-gated desktop Hebrew fallback font lookup, and
-      RTL/LTR UI layout and shape tests at the 760×520 minimum window — claimed: hrb9, branch
-      feat/hebrew-i18n-and-rtl; PR #2181
-- [x] Hebrew UI catalog (`crates/ui-egui/src/i18n/he/core.tsv`), language registration in
+First right-to-left language support (Hebrew and the shared RTL text, chrome, and font pipeline).
+- [x] Core right-to-left UI support on `storytold/egui 0.37` and `craft-ui`: `is_rtl_code`/`is_rtl`
+      detection, legacy `iw` → `he` normalisation, `egui::Style::right_to_left` widget chrome
+      mirroring and runtime `craft-ui` font/direction refresh on language switches (`tr()`/`trf()`
+      kept in logical Unicode order for UAX #9 shaping, accessibility, search, and native menus),
+      plus 760×520 minimum-window RTL/LTR layout and BiDi glyph-order checks — claimed: hrb9,
+      branch feat/hebrew-i18n-and-rtl; PR #2181
+- [x] Hebrew (`he`) UI catalog (`crates/ui-egui/src/i18n/he/core.tsv`), language registration in
       `LANGUAGES`, and `xtask i18n-coverage` — claimed: hrb9, branch feature/r2.11-hebrew-catalog;
       PR #2373
-- [ ] Mixed-direction text in prose and feed items: full UAX #9 paragraph embedding/directional
-      runs for multi-sentence mixed RTL/LTR content (tool notes, agent replies, feed cards)
-      beyond single-label UI strings
-- [ ] Right-to-left text input fields (`TextEdit`): right-aligned cursor, RTL caret movement,
-      and selection highlighting when typing RTL text in prompt boxes, search inputs, and
-      settings fields
-- [ ] Code, hex, and evidence views under an RTL UI language: keep code, disassembly, hex, and
-      file paths explicitly LTR-isolated while keeping surrounding chrome and headings readable
-- [ ] Full right-to-left chrome mirroring (sidebar side, header/row direction, directional icons)
-      once individual screens are audited for RTL ergonomics
+- [ ] Mixed-direction prose formatting and RTL directional attributes in complex feed/log views
+- [ ] Right-to-left text editing ergonomics and alignment polish across prompt and search inputs
+- [ ] Full right-to-left screen layout review (sidebar placement, directional icons, and panel
+      order) once the Hebrew catalog lands
 
 ---
 
@@ -4655,18 +4653,16 @@ Owner: maintainers · Status: todo
 - [ ] **decision** A standalone macOS CLI that can carry its ticket, such as a stapled `.pkg`; that
       needs a Developer ID Installer certificate in the release secrets
 
-### R4.2 Managed tier
-Owner: maintainers · Status: todo
-- [ ] **decision** Managed tier: account backend, usage metering (Claude API under our own key only)
-- [ ] Before the managed tier or any paid offering: confirm the Claude Code orchestration question
-      with Anthropic (claude-code.md)
-
 ---
 
 ## Parked
 
 Looked at and not committed to; none of this is open work. Say in the issue if you want one.
 
+- A managed tier (was R4.2): accounts and builds paid through us, under our own API key. It was
+  on the roadmap from the first draft without a definition or a request for it. Whether we want
+  it, and what it would take, is discussed in #2837. Before it or any paid offering, the Claude
+  Code orchestration question needs Anthropic's answer (claude-code.md)
 - From the tool survey: firmware image kinds (ESP32, U-Boot, device trees, Intel HEX), Erlang BEAM,
   GPU code objects, kernel modules, GameCube DOL, Mac crash reports, SAZ and qlog captures, protobuf
   bodies, R8 mappings, JNI links, MCP over HTTP

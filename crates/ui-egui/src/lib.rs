@@ -283,8 +283,6 @@ pub enum Done {
     },
     /// Which asset providers have a key set up (provider id → stored).
     AssetKeys(std::collections::BTreeMap<String, bool>),
-    /// A system Hebrew fallback font was read off the UI thread.
-    HebrewFont(Option<Vec<u8>>),
     /// Which API backends have a key saved in the app (backend name → stored; #1358), and the
     /// check that asked: a result from before a save or another check is stale.
     BackendKeys {
@@ -729,9 +727,7 @@ pub struct CraftApp {
     view_dirty: bool,
     last_view: Option<Instant>,
     applied_theme: Option<ThemeKind>,
-    applied_rtl_fonts: bool,
-    hebrew_font: Option<Option<Vec<u8>>>,
-    hebrew_font_loading: bool,
+    applied_language: String,
     /// The system's light or dark appearance, read each frame: the System theme follows it.
     system_theme: Option<egui::Theme>,
     started: bool,
@@ -858,9 +854,7 @@ impl CraftApp {
             view_dirty: true,
             last_view: None,
             applied_theme: None,
-            applied_rtl_fonts: false,
-            hebrew_font: None,
-            hebrew_font_loading: false,
+            applied_language: String::new(),
             system_theme: None,
             started: false,
         };
@@ -1435,7 +1429,7 @@ impl CraftApp {
         egui::Panel::top("stuck-banner").frame(egui::Frame::new().fill(t.card).inner_margin(theme::pad::BAR)).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 icons::show(ui, "triangle-alert", crate::theme::icon::MD, t.danger);
-                crate::i18n::rich_label(ui, &i18n::tr(text), |r| r.color(t.text)).on_hover_text(problem.summary.clone());
+                ui.label(egui::RichText::new(i18n::tr(text)).color(t.text)).on_hover_text(problem.summary.clone());
                 if let Some(path) = &problem.log
                     && widgets::secondary(ui, None, "Open log").on_hover_text(path.display().to_string()).clicked()
                 {
@@ -2182,7 +2176,16 @@ impl CraftApp {
                 self.agent_connections.insert(name, Some(result));
             }
             Done::Backends(snapshot) => {
-                self.apply_backends(snapshot, job, roles_saved);
+                // An agent app found by an earlier look isn't saved: with nothing set up that can
+                // build, look again, or "Automatic (Claude Code)" from setup is gone after a restart.
+                // Not when an agent app is saved: one the person turned off stays off.
+                if self.apply_backends(snapshot, job, roles_saved)
+                    && self.detected.is_none()
+                    && !self.can_build()
+                    && !self.backends.iter().any(|b| b.kind == craft_anything_ai::BackendKind::AgentCli)
+                {
+                    self.detect_backends();
+                }
             }
             Done::BackendKeys { request, keys } => {
                 if request == self.backend_keys_request {
@@ -2351,10 +2354,6 @@ impl CraftApp {
             Done::EngineGot { builder, installer } => self.engine_got(builder, installer),
             Done::GhidraGot(launcher) => self.ghidra_got(launcher),
             Done::AssetKeys(keys) => self.asset_keys = Some(keys),
-            Done::HebrewFont(bytes) => {
-                self.hebrew_font_loading = false;
-                self.hebrew_font = Some(bytes);
-            }
             Done::Wrote { what, path } => {
                 if let Some(p) = path {
                     self.toast(format!("{} {}", tr("Saved"), p.display()), false);
@@ -2453,24 +2452,12 @@ impl CraftApp {
             theme::apply(ctx, want);
             self.applied_theme = Some(want);
         }
+        let want_lang = i18n::language();
         let want_rtl = i18n::is_rtl();
-        if self.applied_rtl_fonts != want_rtl {
-            if !want_rtl || theme::has_bundled_hebrew_font() {
-                theme::install_fonts_with(ctx, None);
-                self.applied_rtl_fonts = want_rtl;
-            } else if let Some(cached) = &self.hebrew_font {
-                theme::install_fonts_with(ctx, cached.clone());
-                self.applied_rtl_fonts = true;
-            } else if !self.hebrew_font_loading {
-                self.hebrew_font_loading = true;
-                #[cfg(not(target_arch = "wasm32"))]
-                self.jobs.spawn("Load Hebrew fonts", false, move |_| Ok(Done::HebrewFont(theme::desktop_hebrew_fallback())));
-                #[cfg(target_arch = "wasm32")]
-                {
-                    self.hebrew_font_loading = false;
-                    self.hebrew_font = Some(None);
-                }
-            }
+        if self.applied_language != want_lang || ctx.global_style().right_to_left != want_rtl {
+            theme::install_fonts(ctx);
+            ctx.all_styles_mut(|s| s.right_to_left = want_rtl);
+            self.applied_language = want_lang;
         }
         self.take_finished_jobs();
         if let Some(url) = self.open_url.take() {
@@ -2632,7 +2619,7 @@ impl CraftApp {
         let mut dismiss = None;
         // Where each card keeps room for its close button.
         let mut close_at = Vec::with_capacity(self.state.toasts.len());
-        egui::Area::new(egui::Id::new("toasts"))
+        egui::Area::new(egui::Id::unique("toasts"))
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, titlebar::HEIGHT + theme::space::SM))
             .interactable(false)
@@ -2667,7 +2654,7 @@ impl CraftApp {
                                     ui.spacing_mut().item_spacing.y = 0.0;
                                     ui.set_width(inner - 2.0 * (side + theme::space::SM));
                                     ui.add_space(nudge);
-                                    i18n::wrapped_label(ui, text, egui::FontId::proportional(theme::SMALL), |r| r.line_height(Some(line)).color(t.text));
+                                    ui.add(egui::Label::new(egui::RichText::new(text).size(theme::SMALL).line_height(Some(line)).color(t.text)).wrap());
                                     ui.add_space(nudge);
                                 });
                                 let (slot, _) = ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::hover());
@@ -2677,7 +2664,7 @@ impl CraftApp {
                 }
             });
         for (i, slot) in close_at {
-            egui::Area::new(egui::Id::new(("toast-close", i))).order(egui::Order::Tooltip).fixed_pos(slot.min).show(ctx, |ui| {
+            egui::Area::new(egui::Id::unique(("toast-close", i))).order(egui::Order::Tooltip).fixed_pos(slot.min).show(ctx, |ui| {
                 if icons::button(ui, "x", theme::ControlSize::Small, false, "Dismiss").clicked() {
                     dismiss = Some(i);
                 }
@@ -2697,7 +2684,7 @@ impl CraftApp {
         }
         let t = theme::Tokens::get(ctx);
         let rect = ctx.content_rect();
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop")));
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
         painter.rect_filled(rect, 0.0, t.shadow);
         let inner = rect.shrink(40.0);
         painter.rect_stroke(inner, t.radius_lg, egui::Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
@@ -3227,6 +3214,42 @@ mod backend_snapshot_tests {
         assert_eq!(app.backends.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["New"]);
         app.handle_done(jobs::Finished { job: 3, result: Ok(snapshot(11, "Newer")) });
         assert_eq!(app.backends.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Newer"]);
+    }
+
+    /// The coding agent setup found is only remembered while the app runs. After a restart, a
+    /// backends read with nothing that can build looks on this computer again; one with a builder
+    /// set up doesn't.
+    #[test]
+    fn a_restart_with_nothing_set_up_looks_for_coding_agents_again() {
+        let snapshot = |read: u64, backends: Vec<BackendConfig>| {
+            Done::Backends(BackendSnapshot {
+                read,
+                backends,
+                builder: None,
+                extractor: None,
+                options: Default::default(),
+                replaced: Default::default(),
+                missing_key: Default::default(),
+            })
+        };
+        let mut app = demo::app(demo::engine(Mode::Experienced, true));
+        app.detected = None;
+        app.detecting = false;
+        let agent = BackendConfig {
+            name: "Fixture agent".into(),
+            kind: craft_anything_ai::BackendKind::AgentCli,
+            model: "claude-code".into(),
+            base_url: None,
+            ssh_host: None,
+            enabled: true,
+        };
+        app.handle_done(jobs::Finished { job: 1, result: Ok(snapshot(10, vec![agent.clone()])) });
+        assert!(!app.detecting, "a builder that is set up needs no look");
+        let off = BackendConfig { enabled: false, ..agent };
+        app.handle_done(jobs::Finished { job: 2, result: Ok(snapshot(11, vec![off])) });
+        assert!(!app.detecting, "an agent app the person turned off isn't looked for and offered again");
+        app.handle_done(jobs::Finished { job: 3, result: Ok(snapshot(12, Vec::new())) });
+        assert!(app.detecting, "nothing set up can build: look for coding agents again");
     }
 
     /// #2341: opening a file (`open_path`) or website (`run_tool("web_site_open", Route::Chat)`)

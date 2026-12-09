@@ -894,6 +894,7 @@ impl StreamParser {
         for e in events {
             match e {
                 AgentEvent::TextDelta { text } => self.did_work |= !text.trim().is_empty(),
+                AgentEvent::PlanUpdated { steps } => self.did_work |= !steps.is_empty(),
                 AgentEvent::ToolStarted { .. } | AgentEvent::ToolFinished { .. } | AgentEvent::ConsentNeeded { .. } => self.did_work = true,
                 AgentEvent::Error { .. } => self.said_error = true,
                 _ => {}
@@ -1870,9 +1871,13 @@ mod tests {
             enabled: true,
         };
         let chosen = |p: &Path| BackendOptions { command: Some(p.display().to_string()), ..Default::default() };
-        assert_eq!(program_of(&config(None), &chosen(&gone)).unwrap(), new.display().to_string(), "the same file in the newer build folder");
-        assert_eq!(program_of(&config(None), &chosen(&new)).unwrap(), new.display().to_string(), "a path that's there is used as it is");
-        let program = program_of(&config(None), &chosen(&gone)).unwrap();
+        // Look up with an empty search path and no desktop app, as on a machine with no agent
+        // installed: the expectations below must not depend on the developer's own (a Codex
+        // bundled with the ChatGPT app was found as "the usual name").
+        let lookup = |c: &BackendConfig, o: &BackendOptions| program_in_with_desktop(c, o, Some(std::ffi::OsString::new()), |_| None);
+        assert_eq!(lookup(&config(None), &chosen(&gone)).unwrap(), new.display().to_string(), "the same file in the newer build folder");
+        assert_eq!(lookup(&config(None), &chosen(&new)).unwrap(), new.display().to_string(), "a path that's there is used as it is");
+        let program = lookup(&config(None), &chosen(&gone)).unwrap();
         assert_eq!(replaced_program(&chosen(&gone), &program), Some(gone.display().to_string()), "the gone path is named");
         assert_eq!(replaced_program(&chosen(&new), &new.display().to_string()), None, "nothing replaced");
         assert_eq!(replaced_program(&BackendOptions::default(), "codex"), None, "nothing saved");
@@ -1880,16 +1885,16 @@ mod tests {
         assert_eq!(replaced_program(&bare, "claude"), None, "a bare name found as the same agent");
         let folder = new.parent().unwrap();
         assert_eq!(replaced_program(&chosen(folder), &new.display().to_string()), None, "a saved folder that's there isn't gone");
-        assert_eq!(program_of(&config(Some("box")), &chosen(&gone)).unwrap(), gone.display().to_string(), "another computer's path isn't checked here");
-        assert_eq!(program_of(&config(None), &BackendOptions::default()).unwrap(), "codex", "nothing chosen: the usual name");
+        assert_eq!(lookup(&config(Some("box")), &chosen(&gone)).unwrap(), gone.display().to_string(), "another computer's path isn't checked here");
+        assert_eq!(lookup(&config(None), &BackendOptions::default()).unwrap(), "codex", "nothing chosen: the usual name");
         // #467: a saved app bundle is never started; the usual name is looked up instead.
         let dir = tempfile::tempdir().unwrap();
         let bundle = dir.path().join("Codex.app");
         std::fs::create_dir_all(&bundle).unwrap();
-        assert_eq!(program_of(&config(None), &chosen(&bundle)).unwrap(), "codex", "an app bundle is not the program");
-        assert_eq!(program_of(&config(Some("box")), &chosen(&bundle)).unwrap(), bundle.display().to_string(), "another computer's path isn't checked here");
+        assert_eq!(lookup(&config(None), &chosen(&bundle)).unwrap(), "codex", "an app bundle is not the program");
+        assert_eq!(lookup(&config(Some("box")), &chosen(&bundle)).unwrap(), bundle.display().to_string(), "another computer's path isn't checked here");
         let bare = BackendOptions { command: Some("my-codex".into()), ..Default::default() };
-        assert_eq!(program_of(&config(None), &bare).unwrap(), "my-codex", "a bare name is left to PATH");
+        assert_eq!(lookup(&config(None), &bare).unwrap(), "my-codex", "a bare name is left to PATH");
     }
 
     /// The Claude desktop app's older installer names its app `claude.exe`; with its folder on
@@ -2838,6 +2843,13 @@ mod tests {
         assert!(a.contains(&"mcp_servers.craft-anything.tools.rebuild_start.approval_mode=\"approve\"".to_string()));
         assert!(a.contains(&"mcp_servers.craft-anything.tools.assets_image_generate.approval_mode=\"approve\"".to_string()), "#1464");
         assert!(!a.iter().any(|x| x.contains("default_tools_approval_mode")));
+        // #2854: only builders need the MCP checklist fallback; no blanket tool approval.
+        for access in [Access::Analyse, Access::Question, Access::Build, Access::CleanRoomBuild] {
+            let args = build_args(adapter_for("codex").as_ref(), &BackendOptions::default(), "q", "P:", &mcp(), None, access);
+            let approved = args.iter().any(|arg| arg == "mcp_servers.craft-anything.tools.build_checklist.approval_mode=\"approve\"");
+            assert_eq!(approved, matches!(access, Access::Build | Access::CleanRoomBuild), "{access:?}");
+            assert!(!args.iter().any(|arg| arg.contains("default_tools_approval_mode") || arg.contains("tools.build_command_run.approval_mode")));
+        }
         let g = build_args(adapter_for("gemini-cli").as_ref(), &BackendOptions::default(), "q", "", &mcp(), None, Access::Analyse);
         assert!(g.windows(2).any(|w| w[0] == "--output-format" && w[1] == "stream-json"));
         let o = BackendOptions { args: vec!["run".into()], ..Default::default() };

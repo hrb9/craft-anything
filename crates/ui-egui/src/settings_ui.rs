@@ -25,12 +25,12 @@ pub fn show(app: &mut CraftApp, ctx: &egui::Context) {
     let available = ctx.content_rect().size() - Vec2::splat(2.0 * theme::space::SM) - frame.total_margin().sum();
     // A modal (dimmed backdrop, Esc or a click outside closes) with a full-size close button;
     // egui's window close box is 14 px.
-    let resp = egui::Modal::new(egui::Id::new("settings-window")).frame(frame).show(ctx, |ui| {
+    let resp = egui::Modal::new(egui::Id::unique("settings-window")).frame(frame).show(ctx, |ui| {
         let width = (ctx.content_rect().width() - 2.0 * theme::space::XXL).min(860.0).min(available.x).max(0.0);
         ui.set_width(width);
         ui.set_max_height(available.y.max(0.0));
         ui.horizontal(|ui| {
-            crate::i18n::heading(ui, &tr("Settings"), theme::SECTION);
+            ui.label(theme::heading(tr("Settings"), theme::SECTION));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icons::button(ui, "x", theme::ControlSize::Medium, false, "Close").clicked() {
                     open = false;
@@ -74,7 +74,7 @@ pub fn show(app: &mut CraftApp, ctx: &egui::Context) {
 
 fn tabs(app: &mut CraftApp, ui: &mut Ui, horizontal: bool, height: f32) {
     let t = Tokens::get(ui.ctx());
-    let id = egui::Id::new("shown-settings-tab");
+    let id = egui::Id::unique("shown-settings-tab");
     let shown = (app.state.settings_tab, horizontal, ui.ctx().content_rect().size());
     let changed = ui.data_mut(|d| {
         let previous = d.get_temp::<(SettingsTab, bool, Vec2)>(id);
@@ -94,14 +94,14 @@ fn tabs(app: &mut CraftApp, ui: &mut Ui, horizontal: bool, height: f32) {
         if !horizontal && tab == SettingsTab::About {
             ui.add_space((height - ui.min_rect().height() - ui.spacing().item_spacing.y - TAB_H).max(theme::space::SM));
         }
-        let id = egui::Id::new(("settings-tab", title));
+        let id = egui::Id::unique(("settings-tab", title));
         let title = tr(title);
         let galley = ui.painter().layout_no_wrap(title.clone(), theme::medium(theme::BODY), if app.state.settings_tab == tab { t.text } else { t.text_dim });
         let w = if horizontal { galley.size().x + theme::icon::MD + 3.0 * theme::space::MD } else { ui.available_width() };
         let on = app.state.settings_tab == tab;
         let (_, rect) = ui.allocate_space(Vec2::new(w, TAB_H));
         let r = ui.interact(rect, id, egui::Sense::click());
-        r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, &title));
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &title));
         if on {
             ui.painter().rect_filled(rect, t.radius, t.accent_soft);
         } else if r.hovered() {
@@ -151,7 +151,7 @@ fn tabs(app: &mut CraftApp, ui: &mut Ui, horizontal: bool, height: f32) {
 
 fn page(app: &mut CraftApp, ui: &mut Ui, h: f32) {
     // The page moves between responsive parents; its widgets keep the same UI identity.
-    ui.scope_builder(egui::UiBuilder::new().id(egui::Id::new("settings-page-layout")), |ui| page_content(app, ui, h));
+    ui.scope_builder(egui::UiBuilder::new().scope_id(egui::Id::unique("settings-page-layout")), |ui| page_content(app, ui, h));
 }
 
 fn page_content(app: &mut CraftApp, ui: &mut Ui, h: f32) {
@@ -160,7 +160,7 @@ fn page_content(app: &mut CraftApp, ui: &mut Ui, h: f32) {
     ui.set_width(w);
     let content_w = (w - ui.spacing().scroll.allocated_width() - theme::SETTINGS_CONTENT_INSET).max(0.0);
     // A new save error starts in view, even if the person was editing near the page's end.
-    let page_id = egui::Id::new("settings-page").with((app.toast_error_revision, app.state.toasts.iter().rfind(|(_, error)| *error).map(|(text, _)| text)));
+    let page_id = egui::Id::unique("settings-page").with((app.toast_error_revision, app.state.toasts.iter().rfind(|(_, error)| *error).map(|(text, _)| text)));
     // Fixed bounds across tabs, with the header outside the scrolling page.
     egui::ScrollArea::vertical().id_salt(page_id).auto_shrink([false, false]).min_scrolled_height(h).max_height(h).max_width(w).show(ui, |ui| {
         ui.set_max_width(content_w);
@@ -169,7 +169,7 @@ fn page_content(app: &mut CraftApp, ui: &mut Ui, h: f32) {
             let text = app.state.toasts[i].0.clone();
             controls(ui, |ui| {
                 icons::show(ui, "triangle-alert", theme::icon::MD, t.danger);
-                crate::i18n::wrapped_label(ui, &text, egui::TextStyle::Body.resolve(ui.style()), |r| r.color(t.danger));
+                ui.add(egui::Label::new(RichText::new(text).color(t.danger)).wrap());
                 if icons::button(ui, "x", theme::ControlSize::Small, false, "Dismiss").clicked() {
                     app.state.toasts.remove(i);
                 }
@@ -214,42 +214,57 @@ fn row(ui: &mut Ui, title: &str, sub: &str, add: impl FnOnce(&mut Ui)) {
     row_with_subtitle(ui, title, &tr(sub), add);
 }
 
+fn row_label_key() -> egui::Id {
+    egui::Id::unique("settings-current-row-label")
+}
+
+fn label_from_row(resp: egui::Response, ui: &Ui) -> egui::Response {
+    match ui.data(|d| d.get_temp::<Option<egui::Id>>(row_label_key())).flatten() {
+        Some(id) => resp.labelled_by(id),
+        None => resp,
+    }
+}
+
 fn row_with_subtitle(ui: &mut Ui, title: &str, sub: &str, add: impl FnOnce(&mut Ui)) {
     let t = Tokens::get(ui.ctx());
     let narrow = ui.available_width() < theme::breakpoint::SETTINGS_LABELS;
     // The narrow branch adds a controls container. Its descendants must keep their draft,
     // keyboard focus and cursor when moving back to the horizontal row.
     let add = |ui: &mut Ui| {
-        ui.scope_builder(egui::UiBuilder::new().id(egui::Id::new(("settings-row-controls", title))), add);
+        ui.scope_builder(egui::UiBuilder::new().scope_id(egui::Id::unique(("settings-row-controls", title))), add);
     };
-    let labels = |ui: &mut Ui| {
+    let labels = |ui: &mut Ui| -> egui::Id {
         ui.set_width(if narrow { ui.available_width() } else { 280.0 });
-        let title_logical = tr(title);
-        if narrow {
-            crate::i18n::rich_label(ui, &title_logical, |r| r.font(theme::medium(theme::BODY)));
+        let title = RichText::new(tr(title)).font(theme::medium(theme::BODY));
+        let label_id = if narrow {
+            ui.label(title).id
         } else {
             ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), widgets::control_height()), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                crate::i18n::rich_label(ui, &title_logical, |r| r.font(theme::medium(theme::BODY)));
-            });
-        }
+                ui.label(title).id
+            })
+            .inner
+        };
         if !sub.is_empty() {
-            crate::i18n::wrapped_label(ui, sub, egui::FontId::proportional(theme::CAPTION), |r| {
-                r.color(t.text_faint).line_height(Some(theme::leading(theme::CAPTION)))
-            });
+            ui.add(egui::Label::new(RichText::new(sub).color(t.text_faint).size(theme::CAPTION).line_height(Some(theme::leading(theme::CAPTION)))).wrap());
         }
+        label_id
     };
     if narrow {
         ui.vertical(|ui| {
-            ui.vertical(labels);
+            let id = ui.vertical(labels).inner;
+            ui.data_mut(|d| d.insert_temp(row_label_key(), Some(id)));
             controls(ui, add);
+            ui.data_mut(|d| d.remove::<Option<egui::Id>>(row_label_key()));
         });
     } else {
         ui.horizontal_top(|ui| {
-            ui.vertical(labels);
+            let id = ui.vertical(labels).inner;
             ui.add_space(theme::space::LG);
             // The title and a standard control share a line. Keep the same scope ID as on narrow rows.
             let h = widgets::control_height();
+            ui.data_mut(|d| d.insert_temp(row_label_key(), Some(id)));
             ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), h), egui::Layout::left_to_right(egui::Align::Center), add);
+            ui.data_mut(|d| d.remove::<Option<egui::Id>>(row_label_key()));
         });
     }
     ui.add_space(theme::space::MD);
@@ -327,7 +342,7 @@ fn general(app: &mut CraftApp, ui: &mut Ui) {
     }
     one_control(ui, "When a folder you pick has files", "Whether they're the app to edit in place, or material the app starts from beside them.", |ui| {
         let current = crate::folders::EXISTING_CHOICES.iter().find(|(_, v)| *v == app.settings.existing_files).map_or("Ask each time", |(l, _)| *l);
-        widgets::dropdown("existing-files").selected_text(crate::i18n::display(&tr(current)).as_ref()).show_ui(ui, |ui| {
+        let r = widgets::dropdown("existing-files").selected_text(tr(current)).show_ui(ui, |ui| {
             for (label, value) in crate::folders::EXISTING_CHOICES {
                 if widgets::menu_item(ui, app.settings.existing_files == value, tr(label)).clicked() {
                     app.settings.existing_files = value;
@@ -335,6 +350,7 @@ fn general(app: &mut CraftApp, ui: &mut Ui) {
                 }
             }
         });
+        label_from_row(r.response, ui);
     });
     row(ui, "Theme", "", |ui| {
         // System first: it's the default, and the other two are what it picks between.
@@ -407,20 +423,23 @@ fn language(app: &mut CraftApp, ui: &mut Ui) {
     one_control(ui, "Language", "", |ui| {
         let selected = (!app.settings.language.trim().is_empty()).then(|| crate::i18n::language_from_tag(&app.settings.language).unwrap_or("en"));
         let current = LANGUAGES.iter().find(|l| Some(l.code) == selected).map(|l| l.name).unwrap_or("System");
-        widgets::dropdown("lang").selected_text(crate::i18n::display(&tr(current)).as_ref()).show_ui(ui, |ui| {
+        let r = widgets::dropdown("lang").selected_text(tr(current)).show_ui(ui, |ui| {
             if widgets::menu_item(ui, app.settings.language.trim().is_empty(), tr("System")).clicked() {
                 app.settings.language.clear();
                 crate::i18n::set_language("");
+                crate::theme::install_fonts(ui.ctx());
                 app.settings_changed();
             }
             for l in LANGUAGES {
                 if widgets::menu_item(ui, selected == Some(l.code), l.name).clicked() {
                     app.settings.language = l.code.into();
                     crate::i18n::set_language(l.code);
+                    crate::theme::install_fonts(ui.ctx());
                     app.settings_changed();
                 }
             }
         });
+        label_from_row(r.response, ui);
     });
 }
 
@@ -492,16 +511,14 @@ fn engines(app: &mut CraftApp, ui: &mut Ui) {
     crate::engine_ui::settings_section(app, ui);
     ui.add_space(theme::space::MD);
     widgets::caption(ui, "Your own tool installs (optional)");
-    crate::i18n::rich_label(ui, &tr("Leave a path empty to use the managed install. We never need environment variables."), |r| {
-        r.color(t.text_faint).size(theme::CAPTION)
-    });
+    ui.label(RichText::new(tr("Leave a path empty to use the managed install. We never need environment variables.")).color(t.text_faint).size(theme::CAPTION));
     ui.add_space(theme::space::SM);
     let mut changed = false;
     egui::Grid::new("tool-paths").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         // Names and purposes come from the engine table; the override list matches it (tested).
         for (id, v) in app.settings.engines.tools.entries_mut() {
             let (name, needed_for) = craft_anything_engines::engine(id).map(|e| (e.name, e.needed_for)).unwrap_or((id, ""));
-            crate::i18n::rich_label(ui, &tr(name), |r| r.size(theme::CAPTION)).on_hover_text(format!("{}\n{id}", tr(needed_for)));
+            ui.label(RichText::new(tr(name)).size(theme::CAPTION)).on_hover_text(format!("{}\n{id}", tr(needed_for)));
             changed |= path_field(ui, v, name, "managed");
             ui.end_row();
         }
@@ -526,7 +543,7 @@ fn billing_line(ui: &mut Ui, t: &Tokens, b: &BackendConfig, checked: Option<&(Bi
         }
         None => label,
     };
-    crate::i18n::truncated_label(ui, &text, |r| r.color(t.text_dim).size(theme::CAPTION)).on_hover_text(crate::i18n::display(&explanation).as_ref());
+    ui.add(egui::Label::new(RichText::new(text).color(t.text_dim).size(theme::CAPTION)).truncate()).on_hover_text(explanation);
 }
 
 /// The words for a billing kind, through `tr`: its name and what it means for cost. The
@@ -545,8 +562,8 @@ fn billing_words(billing: Billing, tr: impl Fn(&str) -> String) -> (String, Stri
 fn model_options_loading(ui: &mut Ui, backend: &str) {
     ui.add_enabled_ui(false, |ui| {
         controls(ui, |ui| {
-            crate::i18n::label(ui, &tr("Context window"));
-            widgets::dropdown(("model-context", backend)).selected_text(crate::i18n::display(&tr("Default")).as_ref()).show_ui(ui, |_| {});
+            let label = ui.label(tr("Context window"));
+            widgets::dropdown(("model-context", backend)).selected_text(tr("Default")).show_ui(ui, |_| {}).response.labelled_by(label.id);
         });
     });
 }
@@ -571,7 +588,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
         ui.add_space(theme::space::XS);
     }
     if app.backends.is_empty() {
-        crate::i18n::rich_label(ui, &tr("No AI is set up yet. The built-in engines still work; an AI adds plain-words answers."), |r| r.color(t.text_dim));
+        ui.label(RichText::new(tr("No AI is set up yet. The built-in engines still work; an AI adds plain-words answers.")).color(t.text_dim));
     }
     let (mut pick, mut builds, mut extracts, mut toggle, mut remove) = (None, None, None, None, None);
     let (mut choose_program, mut usual_program, mut use_program) = (None, None, None);
@@ -590,7 +607,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
     // A saved API key being replaced or forgotten (the keychain work happens off this frame).
     let (mut save_key, mut forget_key) = (None, None);
     // The AI whose Remove was pressed once: asked again before its key is deleted.
-    let confirm_id = egui::Id::new("remove-ai");
+    let confirm_id = egui::Id::unique("remove-ai");
     let confirming: Option<String> = ui.data(|d| d.get_temp(confirm_id));
     for b in &app.backends {
         widgets::panel(&t).show(ui, |ui| {
@@ -644,9 +661,12 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                             controls(ui, |ui| {
                                 ui.style_mut().override_font_id = Some(egui::FontId::proportional(theme::CAPTION));
                                 let text = trf("It isn't there any more, so {program} runs in its place.", &[("program", instead)]);
-                                crate::i18n::wrapped_label(ui, &text, egui::FontId::proportional(theme::CAPTION), |r| {
-                                    r.color(t.warning).line_height(Some(theme::leading(theme::CAPTION)))
-                                });
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(text).color(t.warning).size(theme::CAPTION).line_height(Some(theme::leading(theme::CAPTION))),
+                                    )
+                                    .wrap(),
+                                );
                                 let path = std::path::Path::new(instead);
                                 if path.parent().is_some_and(|p| !p.as_os_str().is_empty()) && widgets::link(ui, "Use it").clicked() {
                                     use_program = Some((b.name.clone(), instead.clone()));
@@ -659,18 +679,18 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                     // account. Saved on Enter or when the field is left; empty is its usual one.
                     if craft_anything_ai::folder_var(b).is_some() {
                         let saved = app.backend_options.get(&b.name).and_then(|o| o.config_dir.clone()).unwrap_or_default();
-                        let id = egui::Id::new(("agent-folder", &b.name));
+                        let id = egui::Id::unique(("agent-folder", &b.name));
                         // What was typed stays until it's saved (or refused, so it can be fixed).
                         if folder_drafts.get(&b.name).is_some_and(|d| d.trim() == saved) && !ui.memory(|m| m.has_focus(id)) {
                             folder_drafts.remove(&b.name);
                         }
                         let mut text = folder_drafts.get(&b.name).cloned().unwrap_or_else(|| saved.clone());
                         ui.add_space(theme::space::XS);
-                        let label = crate::i18n::rich_label(ui, &tr("Claude Code folder (CLAUDE_CONFIG_DIR)"), |r| r.size(theme::CAPTION).color(t.text_dim));
-                        crate::i18n::rich_label(
-                            ui,
-                            &tr("Its own sign-in, settings and conversations: another folder is another account. Empty: its usual folder."),
-                            |r| r.color(t.text_faint).size(theme::CAPTION),
+                        let label = ui.label(RichText::new(tr("Claude Code folder (CLAUDE_CONFIG_DIR)")).size(theme::CAPTION).color(t.text_dim));
+                        ui.label(
+                            RichText::new(tr("Its own sign-in, settings and conversations: another folder is another account. Empty: its usual folder."))
+                                .color(t.text_faint)
+                                .size(theme::CAPTION),
                         );
                         let r = ui.add(widgets::field(ui, &mut text, "~/.claude").id(id).desired_width(260.0)).labelled_by(label.id);
                         if r.changed() {
@@ -685,12 +705,12 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                     let effort = craft_anything_ai::effort_in_use(b, app.backend_options.get(&b.name));
                     let effort_levels = craft_anything_ai::effort_levels(b);
                     if b.kind == BackendKind::AgentCli && b.ssh_host.as_deref().is_some_and(|h| !h.trim().is_empty()) {
-                        let id = egui::Id::new(("remote-agent-program", &b.name));
+                        let id = egui::Id::unique(("remote-agent-program", &b.name));
                         let mut program = ui
                             .data_mut(|d| d.get_temp::<String>(id))
                             .unwrap_or_else(|| app.backend_options.get(&b.name).and_then(|o| o.command.clone()).unwrap_or_default());
                         controls(ui, |ui| {
-                            crate::i18n::label(ui, &tr("Remote program"));
+                            ui.label(tr("Remote program"));
                             ui.add(widgets::field(ui, &mut program, &b.model).desired_width(200.0));
                             if widgets::link(ui, "Apply").clicked() {
                                 remote_program = Some((b.name.clone(), program.clone()));
@@ -705,9 +725,9 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                             .and_then(|o| o.cli_model.as_deref())
                             .map(str::to_string)
                             .unwrap_or_else(|| if b.model == "opencode" { tr("OpenCode default") } else { tr("Model default") });
-                        crate::i18n::label(ui, &trf("Model: {model}", &[("model", &current)]));
+                        ui.label(trf("Model: {model}", &[("model", &current)]));
                         let thinking = options.and_then(|o| o.cli_thinking).map(|d| d.title().to_string()).unwrap_or_else(|| tr("Model default"));
-                        crate::i18n::label(ui, &format!("{}: {thinking}", tr("Thinking depth")));
+                        ui.label(format!("{}: {thinking}", tr("Thinking depth")));
                         if let Some(picker) = app.agent_model_picker.as_mut().filter(|p| p.context.backend.config.name == b.name) {
                             let previous = picker.model.clone();
                             let apply = crate::builders::agent_model_picker(ui, picker);
@@ -729,7 +749,10 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                         }
                     } else if let Some(current) = model_in_use {
                         controls(ui, |ui| {
-                            crate::i18n::truncated_label(ui, &trf("Model: {model}", &[("model", &current)]), |r| r.color(t.text_faint).size(theme::CAPTION));
+                            ui.add(
+                                egui::Label::new(RichText::new(trf("Model: {model}", &[("model", &current)])).color(t.text_faint).size(theme::CAPTION))
+                                    .truncate(),
+                            );
                             match app.model_picker.as_ref().filter(|(n, _)| *n == b.name) {
                                 None => {
                                     if widgets::caption_link(ui, "Change…").clicked() {
@@ -738,7 +761,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                                 }
                                 Some((_, None)) => {
                                     ui.add(crate::widgets::Spinner::new().size(theme::CAPTION).color(t.accent));
-                                    crate::i18n::rich_label(ui, &tr("Asking for its models…"), |r| r.color(t.text_faint).size(theme::CAPTION));
+                                    ui.label(RichText::new(tr("Asking for its models…")).color(t.text_faint).size(theme::CAPTION));
                                 }
                                 Some((_, Some(models))) => {
                                     // Claude Code or Codex with no choice saved passes no model, so it
@@ -774,18 +797,23 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                                 }
                             }
                             if !effort_levels.is_empty() {
-                                crate::i18n::rich_label(ui, &tr("Effort:"), |r| r.color(t.text_faint).size(theme::CAPTION));
+                                let label = ui.label(RichText::new(tr("Effort:")).color(t.text_faint).size(theme::CAPTION));
                                 let shown = effort.map_or("default", craft_anything_ai::Effort::as_str);
-                                widgets::dropdown(("effort", &b.name)).selected_text(shown).show_ui(ui, |ui| {
-                                    // Claude always has a level; an OpenAI-style API is sent none until one is chosen.
-                                    let unset = (effort_levels != craft_anything_ai::Effort::ALL).then_some(None);
-                                    for e in unset.into_iter().chain(effort_levels.iter().map(|&e| Some(e))) {
-                                        if widgets::menu_item(ui, e == effort, e.map_or("default", craft_anything_ai::Effort::as_str)).clicked() && e != effort
-                                        {
-                                            chosen_effort = Some((b.name.clone(), e));
+                                widgets::dropdown(("effort", &b.name))
+                                    .selected_text(shown)
+                                    .show_ui(ui, |ui| {
+                                        // Claude always has a level; an OpenAI-style API is sent none until one is chosen.
+                                        let unset = (effort_levels != craft_anything_ai::Effort::ALL).then_some(None);
+                                        for e in unset.into_iter().chain(effort_levels.iter().map(|&e| Some(e))) {
+                                            if widgets::menu_item(ui, e == effort, e.map_or("default", craft_anything_ai::Effort::as_str)).clicked()
+                                                && e != effort
+                                            {
+                                                chosen_effort = Some((b.name.clone(), e));
+                                            }
                                         }
-                                    }
-                                });
+                                    })
+                                    .response
+                                    .labelled_by(label.id);
                             }
                         });
                     }
@@ -795,18 +823,22 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                                 let mut changed = false;
                                 ui.add_enabled_ui(!draft.saving, |ui| {
                                     controls(ui, |ui| {
-                                        crate::i18n::label(ui, &tr("Context window"));
+                                        let ctx_label = ui.label(tr("Context window"));
                                         let label = draft
                                             .context
                                             .and_then(|value| choices.context.iter().find(|choice| choice.value == value))
                                             .map(|choice| tr(&choice.label))
                                             .unwrap_or_else(|| tr("Default"));
-                                        widgets::dropdown(("model-context", &b.name)).selected_text(label).show_ui(ui, |ui| {
-                                            changed |= widgets::menu_choice(ui, &mut draft.context, None, tr("Default"));
-                                            for choice in &choices.context {
-                                                changed |= widgets::menu_choice(ui, &mut draft.context, Some(choice.value), tr(&choice.label));
-                                            }
-                                        });
+                                        widgets::dropdown(("model-context", &b.name))
+                                            .selected_text(label)
+                                            .show_ui(ui, |ui| {
+                                                changed |= widgets::menu_choice(ui, &mut draft.context, None, tr("Default"));
+                                                for choice in &choices.context {
+                                                    changed |= widgets::menu_choice(ui, &mut draft.context, Some(choice.value), tr(&choice.label));
+                                                }
+                                            })
+                                            .response
+                                            .labelled_by(ctx_label.id);
                                     });
                                 });
                                 if changed {
@@ -840,7 +872,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                 };
                 // One change at a time: jobs finish in any order, so a second change's refresh could land before the
                 // first's and Settings would show the older choice. The row waits for the saving job, as the rate does.
-                let job_id = egui::Id::new(("settings-tool-list-job", &b.name));
+                let job_id = egui::Id::unique(("settings-tool-list-job", &b.name));
                 let pending_job = ui.data(|data| data.get_temp::<u64>(job_id));
                 let pending = app.jobs.running().any(|job| Some(job.id) == pending_job);
                 if !pending && pending_job.is_some() {
@@ -848,7 +880,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                 }
                 ui.add_enabled_ui(!pending, |ui| {
                     controls(ui, |ui| {
-                        let label = crate::i18n::label(ui, &tr("Builder's tools"));
+                        let label = ui.label(tr("Builder's tools"));
                         widgets::dropdown(("tool-list", &b.name))
                             .selected_text(list.as_str())
                             .show_ui(ui, |ui| {
@@ -866,16 +898,16 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                 let saved = app.backend_options.get(&b.name).and_then(|o| o.requests_per_minute).unwrap_or_default();
                 // Drafts and pending jobs belong to this backend, independently of the
                 // responsive parent UI or a new error's scroll-area identity.
-                let id = egui::Id::new(("settings-request-rate", &b.name));
+                let id = egui::Id::unique(("settings-request-rate", &b.name));
                 let saved_text = if saved == 0 { String::new() } else { saved.to_string() };
                 let (mut text, pending_job) = ui.data(|data| data.get_temp::<(String, Option<u64>)>(id)).unwrap_or((saved_text.clone(), None));
                 let pending = app.jobs.running().any(|job| Some(job.id) == pending_job);
                 ui.add_enabled_ui(!pending, |ui| {
                     controls(ui, |ui| {
-                        let label = crate::i18n::label(ui, &tr("Requests per minute"));
+                        let label = ui.label(tr("Requests per minute"));
                         ui.add(egui::TextEdit::singleline(&mut text).id(id.with("input")).hint_text("0").desired_width(90.0))
                             .labelled_by(label.id)
-                            .on_hover_text(crate::i18n::display(&tr("Set to 0 for no limit.")).as_ref());
+                            .on_hover_text(tr("Set to 0 for no limit."));
                         let rate = if text.trim().is_empty() { Some(0) } else { text.trim().parse::<u32>().ok() };
                         let changed_rate = rate.filter(|rate| *rate != saved);
                         let apply = widgets::primary_icon(ui, None, "Apply", changed_rate.is_some());
@@ -885,7 +917,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                             save_request_rate = Some((b.name.clone(), rate, id));
                         }
                         if rate.is_none() {
-                            crate::i18n::rich_label(ui, &tr("Enter a whole number, or 0 for no limit."), |r| r.color(t.danger));
+                            ui.label(RichText::new(tr("Enter a whole number, or 0 for no limit.")).color(t.danger));
                         }
                     });
                 });
@@ -932,9 +964,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                 }
                 // Who builds: the chosen one says so (click to go back to automatic).
                 if app.builder.as_ref() == Some(&b.name) {
-                    if widgets::secondary(ui, Some("hammer"), "Builds")
-                        .on_hover_text(crate::i18n::display(&tr("Builds use this one. Click to choose automatically again.")).as_ref())
-                        .clicked()
+                    if widgets::secondary(ui, Some("hammer"), "Builds").on_hover_text(tr("Builds use this one. Click to choose automatically again.")).clicked()
                     {
                         builds = Some(None);
                     }
@@ -945,9 +975,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                 if b.kind != BackendKind::AgentCli {
                     if app.extractor.as_ref() == Some(&b.name) {
                         if widgets::secondary(ui, Some("package"), "Extracts")
-                            .on_hover_text(
-                                crate::i18n::display(&tr("In Deep mode this one takes a game's own files out after the study. Click to stop.")).as_ref(),
-                            )
+                            .on_hover_text(tr("In Deep mode this one takes a game's own files out after the study. Click to stop."))
                             .clicked()
                         {
                             extracts = Some(None);
@@ -972,7 +1000,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                 } else {
                     ("Turn on", "Builds and answers may use it again.")
                 };
-                if widgets::secondary(ui, None, label).on_hover_text(crate::i18n::display(&tr(tip)).as_ref()).clicked() {
+                if widgets::secondary(ui, None, label).on_hover_text(tr(tip)).clicked() {
                     toggle = Some((b.name.clone(), !b.enabled));
                 }
                 if !local_agent {
@@ -1005,7 +1033,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                 _ => {}
             }
             if !b.enabled {
-                crate::i18n::rich_label(ui, &tr("Off"), |r| r.color(t.text_faint).size(theme::CAPTION));
+                ui.label(RichText::new(tr("Off")).color(t.text_faint).size(theme::CAPTION));
             }
             if let Some(Some(result)) = app.agent_connections.get(&b.name) {
                 let (message, color) = match result {
@@ -1122,17 +1150,14 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
         crate::detect_tabs::left_out_line(ui, &app.detect_left_out, tab);
     }
     if detected.is_empty() && !app.detecting {
-        crate::i18n::rich_label(
-            ui,
-            &tr(
-                "Nothing found yet. We look for coding agents (Claude Code, Codex, Gemini CLI: many need no API key once you sign in), API keys and local model servers (llama.cpp, LM Studio). One on another port or computer can be added on the Custom endpoint tab.",
-            ),
-            |r| r.color(t.text_faint),
+        ui.label(
+            RichText::new(tr("Nothing found yet. We look for coding agents (Claude Code, Codex, Gemini CLI: many need no API key once you sign in), API keys and local model servers (llama.cpp, LM Studio). One on another port or computer can be added on the Custom endpoint tab."))
+                .color(t.text_faint),
         );
     }
     let shown = detected.iter().filter(|d| crate::detect_tabs::tab_of(d) == tab).count();
     if shown == 0 && !detected.is_empty() && !app.detecting {
-        crate::i18n::rich_label(ui, &tr("Nothing of this kind was found."), |r| r.color(t.text_faint));
+        ui.label(RichText::new(tr("Nothing of this kind was found.")).color(t.text_faint));
     }
     for d in detected.into_iter().filter(|d| crate::detect_tabs::tab_of(d) == tab) {
         let configured = app.backends.iter().any(|b| b.name == d.suggestion.name);
@@ -1151,9 +1176,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                 widgets::pill(&mut right_ui, "Added", t.success, t.raised);
                 // Claude Code once more, to give it another account's folder.
                 if craft_anything_ai::folder_var(&d.suggestion).is_some()
-                    && widgets::link(&mut right_ui, "Add another")
-                        .on_hover_text(crate::i18n::display(&tr("Add it again, to choose another account's folder for it.")).as_ref())
-                        .clicked()
+                    && widgets::link(&mut right_ui, "Add another").on_hover_text(tr("Add it again, to choose another account's folder for it.")).clicked()
                 {
                     let taken = |n: &String| app.backends.iter().any(|b| &b.name == n);
                     if let Some(name) = (2..100).map(|i| format!("{} {i}", d.suggestion.name)).find(|n| !taken(n)) {
@@ -1350,9 +1373,11 @@ fn server_form_body(app: &mut CraftApp, ui: &mut Ui) {
     let services = craft_anything_ai::providers::services();
     ui.add_space(theme::space::SM);
     widgets::caption(ui, "Custom LLM endpoint");
-    crate::i18n::rich_label(ui, &tr("Any engine that speaks the OpenAI API, such as llama.cpp, or a hosted service with its key."), |r| {
-        r.color(t.text_faint).size(theme::CAPTION)
-    });
+    ui.label(
+        RichText::new(tr("Any engine that speaks the OpenAI API, such as llama.cpp, or a hosted service with its key."))
+            .color(t.text_faint)
+            .size(theme::CAPTION),
+    );
     ui.add_space(theme::space::SM);
     let service_at = app.server_form.service.min(services.len().saturating_sub(1));
     let Some(service) = services.get(service_at) else { return };
@@ -1435,9 +1460,9 @@ fn server_form_body(app: &mut CraftApp, ui: &mut Ui) {
             // From the field column, like the status line above it.
             ui.add_space(label_w + gap - ui.spacing().item_spacing.x);
             ui.add(widgets::Spinner::new().size(theme::CAPTION).color(t.accent));
-            crate::i18n::rich_label(ui, &trf("Connecting to {name}… {seconds} s", &[("name", name), ("seconds", &seconds)]), |r| {
-                r.color(t.text_faint).size(theme::CAPTION)
-            });
+            ui.label(
+                RichText::new(trf("Connecting to {name}… {seconds} s", &[("name", name), ("seconds", &seconds)])).color(t.text_faint).size(theme::CAPTION),
+            );
             // Waiting out the minute isn't the only way: what was typed stays to fix and add again.
             if widgets::secondary(ui, Some("x"), "Stop").clicked() {
                 stop = Some(*job);
@@ -1467,7 +1492,7 @@ fn number<T: egui::emath::Numeric>(ui: &mut Ui, value: &mut T, range: std::ops::
     ui.scope(|ui| {
         ui.style_mut().text_styles.insert(egui::TextStyle::Button, theme::medium(widgets::CONTROL_TEXT));
         ui.spacing_mut().interact_size = Vec2::new(NUMBER_W, h);
-        ui.add(egui::DragValue::new(value).range(range).prefix(prefix).suffix(suffix)).changed()
+        label_from_row(ui.add(egui::DragValue::new(value).range(range).prefix(prefix).suffix(suffix)), ui).changed()
     })
     .inner
 }
@@ -1527,7 +1552,7 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
     let table = craft_anything_engines::assets::Catalogue::built_in();
     one_control(ui, "Picture model", "What pictures and textures are made with.", |ui| {
         let current = table.image_model(a.image_model.as_deref()).or_else(|_| table.image_model(None)).map(|m| m.name.clone()).unwrap_or_default();
-        widgets::dropdown("image-model").selected_text(current).show_ui(ui, |ui| {
+        let r = widgets::dropdown("image-model").selected_text(current).show_ui(ui, |ui| {
             for m in table.images() {
                 let cost = m.cost(craft_anything_engines::assets::Shape::Square);
                 let label = if cost > 0.0 {
@@ -1542,6 +1567,7 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
                 }
             }
         });
+        label_from_row(r.response, ui);
     });
     if table.image_model(app.settings.assets.image_model.as_deref()).is_ok_and(|m| m.id == craft_anything_engines::assets::comfyui::ID) {
         changed |= comfy_rows(app, ui);
@@ -1618,7 +1644,7 @@ fn comfy_rows(app: &mut CraftApp, ui: &mut Ui) -> bool {
         if test {
             app.test_comfyui();
         }
-        crate::i18n::rich_label(ui, &tr("No key needed; pictures are made on your server."), |r| r.color(t.text_faint).size(theme::CAPTION));
+        ui.label(RichText::new(tr("No key needed; pictures are made on your server.")).color(t.text_faint).size(theme::CAPTION));
     });
     changed
 }
@@ -1627,19 +1653,21 @@ fn comfy_rows(app: &mut CraftApp, ui: &mut Ui) -> bool {
 /// listed, turned on or off, added and removed.
 fn plugins(app: &mut CraftApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    crate::i18n::wrapped_label(
-        ui,
-        &tr(
-            "Plugins add tools Craft Anything offers as its own: MCP servers (a command or an address; read their tools after adding) or WebAssembly components (a .wasm file, which can't touch your files or the network).",
-        ),
-        egui::FontId::proportional(theme::CAPTION),
-        |r| r.color(t.text_faint),
+    ui.add(
+        egui::Label::new(
+            RichText::new(tr(
+                "Plugins add tools Craft Anything offers as its own: MCP servers (a command or an address; read their tools after adding) or WebAssembly components (a .wasm file, which can't touch your files or the network).",
+            ))
+            .color(t.text_faint)
+            .size(theme::CAPTION),
+        )
+        .wrap(),
     );
     ui.add_space(theme::space::MD);
     let plugins = app.settings.plugins.mcp.clone();
     let wasm = app.settings.plugins.wasm.clone();
     if plugins.is_empty() && wasm.is_empty() {
-        crate::i18n::rich_label(ui, &tr("No plugins yet."), |r| r.color(t.text_faint));
+        ui.label(RichText::new(tr("No plugins yet.")).color(t.text_faint));
     }
     let mut changed = false;
     for (i, p) in plugins.iter().enumerate() {
@@ -1653,7 +1681,7 @@ fn plugins(app: &mut CraftApp, ui: &mut Ui) {
                         ui.label(RichText::new(problem).color(t.warning).size(theme::CAPTION));
                     }
                     if !p.consent {
-                        crate::i18n::rich_label(ui, &tr("Runs its tools without asking"), |r| r.color(t.warning).size(theme::CAPTION));
+                        ui.label(RichText::new(tr("Runs its tools without asking")).color(t.warning).size(theme::CAPTION));
                     }
                 });
                 if widgets::toggle(ui, &mut app.settings.plugins.mcp[i].enabled, "On").changed() {
@@ -1694,7 +1722,7 @@ fn plugins(app: &mut CraftApp, ui: &mut Ui) {
         app.settings_changed();
     }
     if !plugins.is_empty() || !wasm.is_empty() {
-        crate::i18n::rich_label(ui, &tr("Turning a plugin on or off takes effect from the next start."), |r| r.color(t.text_faint).size(theme::CAPTION));
+        ui.label(RichText::new(tr("Turning a plugin on or off takes effect from the next start.")).color(t.text_faint).size(theme::CAPTION));
     }
     ui.add_space(theme::space::LG);
     widgets::caption(ui, "Add a plugin");
@@ -1710,12 +1738,12 @@ fn plugins(app: &mut CraftApp, ui: &mut Ui) {
     });
     if app.state.plugin_form.args_refused() {
         ui.add_space(theme::space::XS);
-        crate::i18n::rich_label(
-            ui,
-            &tr(
+        ui.label(
+            RichText::new(tr(
                 r#"Arguments in square brackets must be a list of quoted words, like ["--port", "8080"]. Or leave out the brackets and separate them with spaces."#,
-            ),
-            |r| r.color(t.warning).size(theme::CAPTION),
+            ))
+            .color(t.warning)
+            .size(theme::CAPTION),
         );
     }
     ui.add_space(theme::space::SM);
@@ -1728,13 +1756,13 @@ fn plugins(app: &mut CraftApp, ui: &mut Ui) {
             app.act("plugins_add", params, tr("Add a plugin"));
         }
         let tested = ui.add(widgets::Button::new(widgets::ButtonKind::Secondary, "Test").icon(Some("cable")).enabled(test.is_some()));
-        if tested.on_hover_text(crate::i18n::display(&tr("Starts it and reads its tools, without adding it.")).as_ref()).clicked()
+        if tested.on_hover_text(tr("Starts it and reads its tools, without adding it.")).clicked()
             && let Some(test) = test
         {
             app.act("plugins_test", test, tr("Test a plugin"));
         }
     });
-    crate::i18n::rich_label(ui, &tr("Plugins added here always ask before each call."), |r| r.color(t.text_faint).size(theme::CAPTION));
+    ui.label(RichText::new(tr("Plugins added here always ask before each call.")).color(t.text_faint).size(theme::CAPTION));
 }
 
 fn safety(app: &mut CraftApp, ui: &mut Ui) {
@@ -1752,9 +1780,7 @@ fn safety(app: &mut CraftApp, ui: &mut Ui) {
     if !app.settings.ask_before_running {
         ui.horizontal(|ui| {
             icons::show(ui, "triangle-alert", theme::icon::MD, t.warning);
-            crate::i18n::rich_label(ui, &tr("Tools may now run code from what you open without asking. Turn this back on unless you're sure."), |r| {
-                r.color(t.warning)
-            });
+            ui.label(RichText::new(tr("Tools may now run code from what you open without asking. Turn this back on unless you're sure.")).color(t.warning));
         });
     }
     row(
@@ -1794,7 +1820,7 @@ fn safety(app: &mut CraftApp, ui: &mut Ui) {
         ui.add_space(theme::space::SM);
         widgets::caption(ui, &format!("{} {}", tr("Allowed in"), p));
         if app.view.project_allows.is_empty() {
-            crate::i18n::rich_label(ui, &tr("Nothing allowed yet."), |r| r.color(t.text_faint));
+            ui.label(RichText::new(tr("Nothing allowed yet.")).color(t.text_faint));
         }
         for tool in app.view.project_allows.clone() {
             ui.label(RichText::new(tool).font(theme::mono(theme::CODE)));

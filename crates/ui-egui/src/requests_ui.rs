@@ -1,7 +1,7 @@
 //! The live request figures: the label in the title bar and the list it opens.
 
 use crate::CraftApp;
-use crate::i18n::{self, tr, trf};
+use crate::i18n::{tr, trf};
 use crate::state::Modal;
 use crate::theme::{self, Tokens};
 use crate::widgets;
@@ -26,10 +26,10 @@ pub(crate) fn label(app: &mut CraftApp, ui: &mut Ui, height: f32, scale: f32) {
     if resp.clicked() {
         app.state.modal = Some(Modal::Requests);
         ui.data_mut(|d| {
-            d.insert_temp(Id::new(FOCUS_LIST), true);
-            d.insert_temp(Id::new(FOCUS_LABEL), true);
+            d.insert_temp(Id::unique(FOCUS_LIST), true);
+            d.insert_temp(Id::unique(FOCUS_LABEL), true);
         });
-    } else if app.state.modal.is_none() && ui.data_mut(|d| d.remove_temp::<bool>(Id::new(FOCUS_LABEL))).is_some() {
+    } else if app.state.modal.is_none() && ui.data_mut(|d| d.remove_temp::<bool>(Id::unique(FOCUS_LABEL))).is_some() {
         resp.request_focus();
     }
 }
@@ -37,13 +37,13 @@ pub(crate) fn label(app: &mut CraftApp, ui: &mut Ui, height: f32, scale: f32) {
 pub(crate) fn list(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
     let t = Tokens::get(ui.ctx());
     let live = requests::live(Instant::now());
-    i18n::heading(ui, &tr("AI requests"), theme::SECTION);
+    ui.label(theme::heading(tr("AI requests"), theme::SECTION));
     ui.add_space(theme::space::XS);
     let scope = tr("Requests from this window to API backends. Other apps and other Craft Anything processes aren't included.");
-    i18n::wrapped_rich_label(ui, &scope, |r| r.size(theme::BODY).line_height(Some(theme::leading(theme::BODY))).color(t.text_dim));
+    ui.add(wrapped(RichText::new(scope).color(t.text_dim)));
     ui.add_space(theme::space::SM);
     let done = widgets::primary(ui, "Close");
-    if ui.data_mut(|d| d.remove_temp::<bool>(Id::new(FOCUS_LIST))).is_some() {
+    if ui.data_mut(|d| d.remove_temp::<bool>(Id::unique(FOCUS_LIST))).is_some() {
         done.request_focus();
     }
     if done.gained_focus() {
@@ -59,21 +59,14 @@ pub(crate) fn list(app: &mut CraftApp, ui: &mut Ui, close: &mut bool) {
             let spacing = trf("request spacing: at most {n} per minute", &[("n", &limit.to_string())]);
             line = format!("{line} · {spacing}");
         }
-        i18n::label(ui, &line);
+        ui.label(line);
     }
     ui.separator();
     if live.finished.is_empty() {
-        i18n::label(ui, &tr("No request is finished yet."));
+        ui.label(tr("No request is finished yet."));
     }
     for request in &live.finished {
-        let logical_row = row(request);
-        let shown = i18n::wrapped_visual_lines(ui.ctx(), i18n::is_rtl(), &logical_row, egui::FontId::proportional(theme::BODY), ui.available_width());
-        let mut lbl = wrapped(RichText::new(&shown)).sense(Sense::focusable_noninteractive());
-        if shown != logical_row {
-            lbl = lbl.extend();
-        }
-        let r = ui.add(lbl);
-        i18n::keep_logical_a11y(&r, &logical_row);
+        let r = ui.add(wrapped(RichText::new(row(request))).sense(Sense::focusable_noninteractive()));
         widgets::focus_ring(ui, &r, r.rect);
         if r.gained_focus() {
             r.scroll_to_me(None);
@@ -148,7 +141,7 @@ impl Announced {
 /// Says a new refusal or coming retry once: the text holds nothing that changes each second, and an
 /// older refusal doesn't come back when its retry starts.
 fn announce(ui: &mut Ui, live: &Live) {
-    let id = Id::new("request-announcement");
+    let id = Id::unique("request-announcement");
     let mut said: Announced = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let refusal = live
         .finished
@@ -170,7 +163,7 @@ fn announce(ui: &mut Ui, live: &Live) {
     });
     said.update(refusal, retry);
     let node = ui.interact(egui::Rect::from_min_size(ui.cursor().min, Vec2::ZERO), id, Sense::hover());
-    node.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &said.text));
+    node.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said.text));
     ui.ctx().accesskit_node_builder(node.id, |n| n.set_live(egui::accesskit::Live::Polite));
     ui.data_mut(|d| d.insert_temp(id, said));
 }
@@ -232,14 +225,14 @@ fn button(ui: &mut Ui, text: &str, height: f32, scale: f32) -> egui::Response {
     let pill = widgets::pill_size(g.size(), size);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(pill.x, height * scale), Sense::hover());
     // A fixed id: the list gives focus back to it, whatever else the bar shows.
-    let resp = ui.interact(rect, Id::new(LABEL), Sense::click());
+    let resp = ui.interact(rect, Id::unique(LABEL), Sense::click());
     let shape = egui::Rect::from_center_size(rect.center(), pill);
     let hover = widgets::hover_t(ui, &resp);
     let fill = if resp.is_pointer_button_down_on() { t.pressed } else { theme::mix(t.raised, t.hover, hover) };
     ui.painter().rect_filled(shape, pill.y / 2.0, fill);
     ui.painter().galley_with_override_text_color(shape.center() - g.size() / 2.0, g, t.text_dim);
     widgets::focus_ring(ui, &resp, shape);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
