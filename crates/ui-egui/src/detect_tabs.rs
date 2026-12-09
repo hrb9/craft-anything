@@ -149,12 +149,9 @@ pub fn buttons(ui: &mut egui::Ui, chosen: &mut Option<DetectTab>, detected: &[De
         // the caller's wrapping row, with its label, selected state and ordinary keyboard action.
         let mut picked = None;
         for (i, label) in labels.iter().enumerate() {
-            let shown = crate::i18n::display(label);
-            let text = egui::RichText::new(shown.as_ref()).font(crate::theme::medium(size.text()));
+            let text = egui::RichText::new(*label).font(crate::theme::medium(size.text()));
             let button = egui::Button::selectable(i == at, text).min_size(egui::vec2(0.0, size.height()));
-            let resp = ui.add(button);
-            crate::i18n::keep_logical_a11y(&resp, label);
-            if resp.clicked() {
+            if ui.add(button).clicked() {
                 picked = Some(i);
             }
         }

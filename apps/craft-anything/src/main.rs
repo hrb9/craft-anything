@@ -204,6 +204,8 @@ fn main() -> eframe::Result {
     let persistence_path = craft_nightly::current_root().map(|root| root.join("app.ron"));
     let mut options = eframe::NativeOptions { viewport, persistence_path, ..Default::default() };
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        // Drop unused indirect-call validation before `WGPU_*` overrides (see `instance_flags`).
+        setup.instance_descriptor.flags = instance_flags(eframe::wgpu::InstanceFlags::from_build_config()).with_env();
         // egui-wgpu asks every GPU for textures of 8192 px at most, and the window's surface can't
         // be larger, so on a display wider than that (5120 points at 2x) the app aborted before
         // its window showed (#1639). Ask for what the GPU supports; never less than before.
@@ -245,8 +247,10 @@ fn main() -> eframe::Result {
             options,
             Box::new(move |cc| {
                 log::info!("window open");
-                CraftApp::setup_context(&cc.egui_ctx);
+                // Construct `CraftApp` first so it applies the saved interface language before
+                // `setup_context` installs the font stack.
                 let mut app = CraftApp::new(engine, hub);
+                CraftApp::setup_context(&cc.egui_ctx);
                 if !is_nightly {
                     app.show_update_outcome_on_start();
                 }
@@ -305,6 +309,15 @@ fn main() -> eframe::Result {
     run
 }
 
+/// The wgpu instance flags before `WGPU_*` environment overrides. Drops
+/// `VALIDATION_INDIRECT_CALL` because egui-wgpu never issues indirect draws or dispatches, while
+/// compiling wgpu's indirect-validation compute pipelines fails on older Intel Metal compilers
+/// and loses the device before the window opens (#2752). Callers apply `.with_env()` afterwards
+/// so `WGPU_VALIDATION_INDIRECT_CALL=1` still opts back in.
+fn instance_flags(base: eframe::wgpu::InstanceFlags) -> eframe::wgpu::InstanceFlags {
+    base.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL)
+}
+
 /// The DX12 shader compiler. wgpu's own choice (`Auto`) takes a `dxcompiler.dll` it finds on the
 /// PATH, and one without its `dxil.dll` makes unsigned shaders: on some drivers (an RTX 5060 Ti,
 /// #522) the device is lost the moment the window opens. FXC comes with Windows and needs no extra
@@ -332,8 +345,8 @@ fn next_start_note(renderer: Option<renderer::Renderer>, shown: bool) -> String 
 }
 
 /// The result of a run that may have panicked. A panic before the window's first frames were shown
-/// becomes an error, which the start-failure dialog then reports: on eframe 0.36 that is how wgpu
-/// reports a surface it can't configure (no usable GPU, or no desktop). It can also be any other bug
+/// becomes an error, which the start-failure dialog then reports (alongside `eframe::Error::Wgpu`,
+/// which `egui-wgpu` returns when a surface cannot be configured). It can also be any other bug
 /// in the app's first moments, so the text says "internal error" and doesn't blame the graphics. A
 /// panic after the window was up is resumed, ending the app as a panic always did.
 fn start_result(run: std::thread::Result<eframe::Result>, shown: bool) -> eframe::Result {
@@ -605,6 +618,20 @@ mod graphics_tests {
     fn dx12_draws_with_the_compiler_windows_ships_unless_asked_otherwise() {
         assert!(matches!(dx12_compiler(None), Dx12Compiler::Fxc));
         assert!(matches!(dx12_compiler(Some(Dx12Compiler::StaticDxc)), Dx12Compiler::StaticDxc));
+    }
+
+    /// #2752: egui-wgpu issues no indirect draws or dispatches, so indirect-call validation is
+    /// dropped from the default instance flags while preserving other flags (like `VALIDATION`
+    /// and `DEBUG`).
+    #[test]
+    fn default_instance_flags_drop_indirect_call_validation_and_keep_other_flags() {
+        use eframe::wgpu::InstanceFlags;
+        let flags = instance_flags(InstanceFlags::from_build_config());
+        assert!(!flags.contains(InstanceFlags::VALIDATION_INDIRECT_CALL));
+        let debug = instance_flags(InstanceFlags::VALIDATION | InstanceFlags::DEBUG | InstanceFlags::VALIDATION_INDIRECT_CALL);
+        assert!(debug.contains(InstanceFlags::VALIDATION));
+        assert!(debug.contains(InstanceFlags::DEBUG));
+        assert!(!debug.contains(InstanceFlags::VALIDATION_INDIRECT_CALL));
     }
 
     #[cfg(windows)]

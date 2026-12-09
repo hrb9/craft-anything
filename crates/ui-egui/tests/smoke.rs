@@ -1310,8 +1310,8 @@ fn the_approvals_link_is_clear_of_send() {
         let gap = (send.left() - approvals.right()).max(approvals.left() - send.right());
         assert!(gap >= 48.0, "Approvals is {gap} pt from Send, {case}");
         // The whole composer fits its own viewport, so its bottom row isn't clipped.
-        let clip = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new("project-composer-clip"))).expect("the composer viewport was recorded");
-        let content = h.ctx.data(|d| d.get_temp::<f32>(egui::Id::new("project-composer-content"))).expect("the composer content height was recorded");
+        let clip = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("project-composer-clip"))).expect("the composer viewport was recorded");
+        let content = h.ctx.data(|d| d.get_temp::<f32>(egui::Id::unique("project-composer-content"))).expect("the composer content height was recorded");
         assert!(content <= clip.height() + 0.5, "composer content {content} is clipped by {clip:?}, {case}");
         assert!(clip.contains_rect(approvals), "Approvals {approvals:?} is outside the composer viewport {clip:?}, {case}");
         // The prompt box and the row under it hold still over several frames.
@@ -1329,7 +1329,7 @@ fn the_approvals_link_is_clear_of_send() {
             h.get_by_label("Approvals").click();
         }
         h.run_steps(2);
-        assert!(egui::Popup::is_id_open(&h.ctx, egui::Id::new("project-approvals")), "the menu opened, {case}");
+        assert!(egui::Popup::is_id_open(&h.ctx, egui::Id::unique("project-approvals")), "the menu opened, {case}");
     }
 }
 
@@ -1352,8 +1352,8 @@ fn the_project_row_under_the_prompt_box_stays_reachable_at_200_percent() {
         h.run_steps(6);
         let viewport = h.ctx.content_rect();
         let case = format!("{lines} line(s) at 760 x 520 and 200%");
-        let feed = h.ctx.data(|d| d.get_temp::<f32>(egui::Id::new("project-feed-height"))).expect("the feed viewport was recorded");
-        let clip = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new("project-composer-clip"))).expect("the composer viewport was recorded");
+        let feed = h.ctx.data(|d| d.get_temp::<f32>(egui::Id::unique("project-feed-height"))).expect("the feed viewport was recorded");
+        let clip = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("project-composer-clip"))).expect("the composer viewport was recorded");
         assert!(feed >= 60.0, "the feed viewport is only {feed} points tall, {case}");
         for label in ["Send (Enter)", "Approvals", "Change it", "Just ask"] {
             let rect = h.get_by_label(label).rect();
@@ -1367,7 +1367,7 @@ fn the_project_row_under_the_prompt_box_stays_reachable_at_200_percent() {
         }
         h.get_by_label("Approvals").click();
         h.run_steps(2);
-        assert!(egui::Popup::is_id_open(&h.ctx, egui::Id::new("project-approvals")), "the menu opened, {case}");
+        assert!(egui::Popup::is_id_open(&h.ctx, egui::Id::unique("project-approvals")), "the menu opened, {case}");
     }
 }
 
@@ -1407,7 +1407,7 @@ fn approvals_are_chosen_from_the_prompt_box_and_its_menu() {
     // The menu under the box: one row per kind, and a click saves it.
     h.get_by_label("Approvals").click();
     h.run_steps(2);
-    assert!(egui::Popup::is_id_open(&h.ctx, egui::Id::new("project-approvals")), "the menu opened");
+    assert!(egui::Popup::is_id_open(&h.ctx, egui::Id::unique("project-approvals")), "the menu opened");
     h.get_by_label("Reading the web");
     h.get_by_label("Pushing and publishing");
     let refuse = h.get_all_by_label("Refuse").count();
@@ -1814,6 +1814,7 @@ fn mode_switch_and_deep_toggle() {
     assert!(wait(&mut h, |a| a.engine.try_session().is_some_and(|s| s.settings.mode == Mode::Experienced)));
     h.state_mut().set_deep(true);
     assert!(wait(&mut h, |a| a.engine.try_session().is_some_and(|s| s.settings.deep_mode && !s.clean_room())));
+    h.run_steps(2);
     // No Ghidra in the store: Deep mode offers it first. (Hover first, as a mouse does: the
     // dialog's button only takes a click once the pointer has been over it for a frame.)
     h.get_by_label("Not now").hover();
@@ -2085,6 +2086,7 @@ fn clean_room_asks_for_deep_mode_instead_of_opening_a_file() {
     h.run_steps(2);
     h.state_mut().open_path(std::path::PathBuf::from("/samples/tool.exe"));
     assert!(wait(&mut h, |a| a.state.modal == Some(Modal::DeepMode)), "Clean room never opens the original");
+    h.run_steps(2);
     assert!(!h.state().state.toasts.iter().any(|(_, err)| *err), "no error, a question");
     h.get_by_label("Looking inside needs Deep mode");
     // Hover first, as a mouse does: a dialog's button takes a click once the pointer was over it.
@@ -2323,6 +2325,7 @@ fn the_command_palette_stays_where_it_was_scrolled() {
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(0.0, -300.0),
         phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
         modifiers: egui::Modifiers::NONE,
     });
     h.run_steps(20);
@@ -3630,7 +3633,7 @@ fn a_tall_plan_leaves_the_project_controls_in_sight_in_the_smallest_window() {
         app
     });
     h.run_steps(8);
-    let clip = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new("project-composer-clip"))).expect("the composer viewport was recorded");
+    let clip = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("project-composer-clip"))).expect("the composer viewport was recorded");
     for label in ["Send (Enter)", "Approvals", "Change it", "Just ask"] {
         let rect = h.get_by_label(label).rect();
         assert!(clip.contains_rect(rect), "{label} at {rect:?} is scrolled out of the composer {clip:?}");
@@ -3974,9 +3977,32 @@ fn a_running_build_says_what_it_is_on_and_opens_up_into_its_activity() {
     h.run_steps(2);
     // Between actions it says what it did last.
     assert!(h.query_all_by_label_contains("Last: Reading src/main.rs").count() >= 1);
+    let card = craft_anything_engine::inbox::Request {
+        id: "1".into(),
+        kind: craft_anything_engine::inbox::RequestKind::Approval,
+        title: "Run `cargo test --quiet`".into(),
+        detail: String::new(),
+        choices: Vec::new(),
+        allow_text: false,
+        action: Some("Bash".into()),
+        created_ms: 0,
+    };
+    let ask = craft_anything_ui_egui::state::FeedItem::Ask { request: card, answer: None, submission: None };
+    // A request that comes before its action is recorded: the card's title says what waits.
+    h.state_mut().state.feed.push(ask.clone());
+    h.run_steps(2);
+    assert!(h.query_all_by_label_contains("Waiting for your answer: Run `cargo test --quiet`").count() >= 1);
+    h.state_mut().state.feed.pop();
     assert!(runs.send(&ws.root, tool("b", "Bash", serde_json::json!({"command": "cargo test --quiet"}))));
     h.run_steps(2);
     assert!(h.query_all_by_label_contains("Now: Running cargo test --quiet").count() >= 1);
+    // While its approval card waits, the command hasn't started: it says so, not "Now: Running".
+    h.state_mut().state.feed.push(ask);
+    h.run_steps(2);
+    assert!(h.query_all_by_label_contains("Waiting for your answer: Running cargo test --quiet").count() >= 1);
+    assert_eq!(h.query_all_by_label_contains("Now: Running cargo test --quiet").count(), 0, "a held-back action isn't shown as running");
+    h.state_mut().state.feed.pop();
+    h.run_steps(2);
     // Folded until it's wanted, then the lines and the log.
     assert!(h.query_by_label("Open log").is_none());
     h.get_by_label("More detail").click();
@@ -4045,7 +4071,7 @@ fn the_build_details_box_keeps_its_height_wraps_and_opens_in_its_own_window() {
     // From its title to the grip under it: ten lines and the card's edges.
     let tall = h.get_by_label("Drag to change the height").rect().top() - h.get_by_label("More detail").rect().bottom();
     assert!(tall >= 10.0 * LINE, "the box is {tall} points tall at the bottom of a long feed");
-    let id = egui::Id::new(("run_details", &ws.root));
+    let id = egui::Id::unique(("run_details", &ws.root));
     assert_eq!(Look::of(&h.ctx, id), Look::default());
 
     // One line, not cut off: the box scrolls sideways.
@@ -4641,12 +4667,12 @@ fn a_tall_start_dialog_scrolls_at_1366_by_768() {
     h.get_by_label("Build with Agent 9").scroll_to_me();
     h.run_steps(3);
     // The dialog's own viewport, not the window: an agent clipped by the scroll area must fail.
-    let viewport = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new("craft-modal-clip"))).expect("the dialog viewport was recorded");
+    let viewport = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("craft-modal-clip"))).expect("the dialog viewport was recorded");
     let agent = h.get_by_label("Build with Agent 9").rect();
     assert!(viewport.contains_rect(agent), "the last agent at {agent:?} is outside the dialog viewport {viewport:?}");
     h.get_by_label("Cancel").scroll_to_me();
     h.run_steps(3);
-    let viewport = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new("craft-modal-clip"))).expect("the dialog viewport was recorded");
+    let viewport = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("craft-modal-clip"))).expect("the dialog viewport was recorded");
     let cancel = h.get_by_label("Cancel").rect();
     assert!(viewport.contains_rect(cancel), "Cancel at {cancel:?} is outside the dialog viewport {viewport:?}");
     h.get_by_label("Cancel").click();
@@ -4672,7 +4698,7 @@ fn an_engine_dialog_uses_the_room_that_arrives_with_its_inventory() {
     h.run_steps(4);
     h.get_by_label("Get Unreal Engine");
     assert_eq!(h.state().state.modal, Some(Modal::Engine(Builder::Unreal)), "the same dialog grew");
-    let clip = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new("craft-modal-clip"))).expect("the dialog viewport was recorded");
+    let clip = h.ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("craft-modal-clip"))).expect("the dialog viewport was recorded");
     assert!(clip.height() >= 300.0, "the grown dialog's viewport is only {} points tall", clip.height());
     let close = h.query_all_by_label("Close").max_by(|a, b| a.rect().bottom().total_cmp(&b.rect().bottom())).expect("a Close button");
     close.scroll_to_me();

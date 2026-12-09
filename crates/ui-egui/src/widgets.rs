@@ -8,8 +8,7 @@ use egui::{Color32, Frame, Response, RichText, Sense, Stroke, Ui, Vec2};
 
 /// Lay out `text` in the label style ([`theme::label_text`]) for painting.
 pub fn label_galley(ui: &Ui, text: &str, size: f32, color: Color32) -> std::sync::Arc<egui::Galley> {
-    let shown = crate::i18n::display(text);
-    egui::WidgetText::from(theme::label_text(shown.as_ref(), size).color(color)).into_galley(
+    egui::WidgetText::from(theme::label_text(text, size).color(color)).into_galley(
         ui,
         Some(egui::TextWrapMode::Extend),
         f32::INFINITY,
@@ -79,8 +78,8 @@ pub fn field<'t>(ui: &Ui, text: &'t mut dyn egui::TextBuffer, hint: &str) -> egu
     let font = egui::FontId::proportional(CONTROL_TEXT);
     egui::TextEdit::singleline(text)
         .font(font.clone())
-        .hint_text(crate::i18n::rich_text(&tr(hint)).font(font))
-        .vertical_align(egui::Align::Center)
+        .hint_text(RichText::new(tr(hint)).font(font))
+        .align(egui::Align2::LEFT_CENTER)
         .min_size(Vec2::new(0.0, control_height() - 2.0))
         .frame(text_field_frame_compact(&Tokens::get(ui.ctx())))
 }
@@ -90,14 +89,7 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let t = Tokens::get(ui.ctx());
     // The label wraps to the room left, so a long one can't push a narrow panel wider.
     let wrap = (ui.available_width() - 42.0).max(80.0);
-    let logical = tr(label);
-    let rtl = crate::i18n::is_rtl();
-    let g_wrap = if rtl { f32::INFINITY } else { wrap };
-    let font = egui::FontId::proportional(theme::SMALL);
-    let g = (!label.is_empty()).then(|| {
-        let shown = crate::i18n::wrapped_visual_lines(ui.ctx(), rtl, &logical, font.clone(), wrap);
-        ui.painter().layout(shown, font, t.text, g_wrap)
-    });
+    let g = (!label.is_empty()).then(|| ui.painter().layout(tr(label), egui::FontId::proportional(theme::SMALL), t.text, wrap));
     let w = 32.0 + g.as_ref().map_or(0.0, |g| g.size().x + 10.0);
     let h = g.as_ref().map_or(ControlSize::Small.height(), |g| g.size().y.max(ControlSize::Small.height()));
     let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
@@ -115,13 +107,13 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     }
     focus_ring(ui, &resp, sw);
     let state = *on;
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, state, &logical));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, state, tr(label)));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Every dropdown field: egui's combo box with our arrow, and a list whose rows are
 /// [`menu_item`]s sitting close together.
-pub fn dropdown(id_salt: impl egui::AsIdSalt) -> egui::ComboBox {
+pub fn dropdown(id_salt: impl egui::AsIdSalt) -> egui::ComboBox<'static> {
     egui::ComboBox::from_id_salt(id_salt).icon(combo_icon).popup_style(egui::style::StyleModifier::from(|s: &mut egui::Style| {
         s.spacing.item_spacing.y = theme::space::XXS;
     }))
@@ -130,7 +122,7 @@ pub fn dropdown(id_salt: impl egui::AsIdSalt) -> egui::ComboBox {
 /// A drop-down with the shared control size, bounded by its caller's slot.
 pub fn combo<R>(
     ui: &mut Ui,
-    combo: egui::ComboBox,
+    combo: egui::ComboBox<'_>,
     width: f32,
     selected: impl Into<egui::WidgetText>,
     add: impl FnOnce(&mut Ui) -> R,
@@ -172,7 +164,7 @@ const POPUP_FADE: f64 = 0.12;
 /// wasn't drawn on the frame before (by frame, not by the clock: frames can be far apart).
 fn popup_fade(ui: &Ui) -> f32 {
     let (now, frame) = (ui.input(|i| i.time), ui.ctx().cumulative_frame_nr());
-    let id = ui.id().with("popup-fade");
+    let id = ui.scope_id().with("popup-fade");
     let (since, seen) = ui.data(|d| d.get_temp::<(f64, u64)>(id)).unwrap_or((now, frame));
     let since = if frame.saturating_sub(seen) > 1 { now } else { since };
     ui.data_mut(|d| d.insert_temp(id, (since, frame)));
@@ -198,21 +190,20 @@ pub fn menu_item_truncated(ui: &mut Ui, selected: bool, text: impl Into<String>)
 
 fn menu_item_layout(ui: &mut Ui, selected: bool, text: String, truncate: bool) -> Response {
     let t = Tokens::get(ui.ctx());
-    let shown = crate::i18n::display(&text);
     ui.set_opacity(popup_fade(ui));
     // Rows sit close together, whatever list they are in.
     ui.spacing_mut().item_spacing.y = theme::space::XXS;
     let size = ControlSize::Medium;
     let tick = size.icon() + theme::space::SM;
     let galley = if truncate {
-        egui::WidgetText::from(RichText::new(shown.as_ref()).font(egui::FontId::proportional(size.text())).color(t.text)).into_galley(
+        egui::WidgetText::from(RichText::new(&text).font(egui::FontId::proportional(size.text())).color(t.text)).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
             (ui.available_width() - theme::space::SM * 2.0 - tick).max(0.0),
             egui::FontSelection::Default,
         )
     } else {
-        ui.painter().layout_no_wrap(shown.into_owned(), egui::FontId::proportional(size.text()), t.text)
+        ui.painter().layout_no_wrap(text.clone(), egui::FontId::proportional(size.text()), t.text)
     };
     let wanted = galley.size().x + theme::space::SM * 2.0 + tick;
     // As wide as the list, which is as wide as its widest row: while the list is being measured
@@ -235,7 +226,7 @@ fn menu_item_layout(ui: &mut Ui, selected: bool, text: String, truncate: bool) -
         icons::paint(ui, at, "check", size.icon(), t.accent_ink);
     }
     focus_ring(ui, &resp, rect);
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &text));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &text));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -245,8 +236,7 @@ fn menu_item_layout(ui: &mut Ui, selected: bool, text: String, truncate: bool) -
 pub fn action_row(ui: &mut Ui, icon: &str, label: &str, danger: bool) -> Response {
     let t = Tokens::get(ui.ctx());
     let size = ControlSize::Medium;
-    let logical = tr(label);
-    let galley = ui.painter().layout_no_wrap(crate::i18n::display(&logical).into_owned(), egui::FontId::proportional(size.text()), t.text);
+    let galley = ui.painter().layout_no_wrap(tr(label), egui::FontId::proportional(size.text()), t.text);
     let wanted = galley.size().x + size.icon() + theme::space::SM * 3.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(wanted.max(ui.available_width()), size.height()), Sense::click());
     let h = hover_t(ui, &resp);
@@ -257,7 +247,7 @@ pub fn action_row(ui: &mut Ui, icon: &str, label: &str, danger: bool) -> Respons
     icons::paint(ui, at, icon, size.icon(), if danger { t.danger } else { theme::mix(t.icon, t.text, h) });
     ui.painter().galley_with_override_text_color(egui::pos2(at.right() + theme::space::SM, rect.center().y - galley.size().y / 2.0), galley, ink);
     focus_ring(ui, &resp, rect);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &logical));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(label)));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -295,11 +285,7 @@ pub fn named(resp: Response, name: &str) -> Response {
 pub fn suggestion(ui: &mut Ui, text: &str) -> Response {
     let t = Tokens::get(ui.ctx());
     let max_w = ui.available_width().max(60.0);
-    let logical = tr(text);
-    let rtl = crate::i18n::is_rtl();
-    let font = egui::FontId::proportional(theme::SMALL);
-    let shown = crate::i18n::wrapped_visual_lines(ui.ctx(), rtl, &logical, font.clone(), max_w - 26.0);
-    let g = ui.painter().layout(shown, font, t.text, if rtl { f32::INFINITY } else { max_w - 26.0 });
+    let g = ui.painter().layout(tr(text), egui::FontId::proportional(theme::SMALL), t.text, max_w - 26.0);
     let w = if ui.layout().horizontal_justify() { max_w } else { (g.size().x + 26.0).min(max_w) };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, (g.size().y + 14.0).max(control_height())), Sense::click());
     let h = hover_t(ui, &resp);
@@ -313,7 +299,7 @@ pub fn suggestion(ui: &mut Ui, text: &str) -> Response {
     let pos = egui::pos2(rect.left() + 13.0, rect.center().y - g.size().y / 2.0);
     ui.painter().galley_with_override_text_color(pos, g, theme::mix(t.text_dim, t.text, h));
     focus_ring(ui, &resp, rect);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &logical));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(text)));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -379,10 +365,7 @@ pub fn choice_tiles(ui: &mut Ui, tiles: &[Tile], max_cols: usize, min_h: f32) ->
 /// row and keep every title on one line; one column when none does.
 pub fn tile_columns(ui: &Ui, tiles: &[Tile], max_cols: usize, width: f32) -> usize {
     let t = Tokens::get(ui.ctx());
-    let widest = tiles
-        .iter()
-        .map(|x| ui.painter().layout_no_wrap(crate::i18n::display(&tr(x.label)).into_owned(), theme::medium(theme::BODY), t.text).size().x)
-        .fold(0.0_f32, f32::max);
+    let widest = tiles.iter().map(|x| ui.painter().layout_no_wrap(tr(x.label), theme::medium(theme::BODY), t.text).size().x).fold(0.0_f32, f32::max);
     (2..=max_cols.min(tiles.len())).rev().find(|&c| tiles.len().is_multiple_of(c) && widest <= tile_width(width, c) - TILE_TEXT_INSET).unwrap_or(1)
 }
 
@@ -393,16 +376,9 @@ fn tile_width(width: f32, cols: usize) -> f32 {
 /// The title's height and the whole text's (title, then the blurb 3 points under it) at `wrap`.
 fn tile_text_size(ui: &Ui, tile: &Tile, wrap: f32) -> (f32, f32) {
     let t = Tokens::get(ui.ctx());
-    let rtl = crate::i18n::is_rtl();
-    let g_wrap = if rtl { f32::INFINITY } else { wrap };
-    let title_font = theme::medium(theme::BODY);
-    let title_shown = crate::i18n::wrapped_visual_lines(ui.ctx(), rtl, &tr(tile.label), title_font.clone(), wrap);
-    let title = ui.painter().layout(title_shown, title_font, t.text, g_wrap).size().y;
-    let blurb = (!tile.blurb.is_empty()).then(|| {
-        let blurb_font = egui::FontId::proportional(theme::SMALL);
-        let blurb_shown = crate::i18n::wrapped_visual_lines(ui.ctx(), rtl, &tr(tile.blurb), blurb_font.clone(), wrap);
-        ui.painter().layout(blurb_shown, blurb_font, t.text_dim, g_wrap).size().y + 3.0
-    });
+    let title = ui.painter().layout(tr(tile.label), theme::medium(theme::BODY), t.text, wrap).size().y;
+    let blurb =
+        (!tile.blurb.is_empty()).then(|| ui.painter().layout(tr(tile.blurb), egui::FontId::proportional(theme::SMALL), t.text_dim, wrap).size().y + 3.0);
     (title, title + blurb.unwrap_or(0.0))
 }
 
@@ -410,17 +386,9 @@ fn tile_text_size(ui: &Ui, tile: &Tile, wrap: f32) -> (f32, f32) {
 /// under the title's top (the tallest title in its row, so blurbs line up across the row).
 fn paint_tile(ui: &mut Ui, size: Vec2, tile: &Tile, title_h: f32, text_h: f32) -> Response {
     let t = Tokens::get(ui.ctx());
-    let rtl = crate::i18n::is_rtl();
     let wrap = size.x - TILE_TEXT_INSET;
-    let g_wrap = if rtl { f32::INFINITY } else { wrap };
-    let title_font = theme::medium(theme::BODY);
-    let title_shown = crate::i18n::wrapped_visual_lines(ui.ctx(), rtl, &tr(tile.label), title_font.clone(), wrap);
-    let g = ui.painter().layout(title_shown, title_font, t.text, g_wrap);
-    let sub = (!tile.blurb.is_empty()).then(|| {
-        let blurb_font = egui::FontId::proportional(theme::SMALL);
-        let blurb_shown = crate::i18n::wrapped_visual_lines(ui.ctx(), rtl, &tr(tile.blurb), blurb_font.clone(), wrap);
-        ui.painter().layout(blurb_shown, blurb_font, t.text_dim, g_wrap)
-    });
+    let g = ui.painter().layout(tr(tile.label), theme::medium(theme::BODY), t.text, wrap);
+    let sub = (!tile.blurb.is_empty()).then(|| ui.painter().layout(tr(tile.blurb), egui::FontId::proportional(theme::SMALL), t.text_dim, wrap));
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let h = hover_t(ui, &resp);
     let (fill, stroke) = if tile.on {
@@ -447,7 +415,7 @@ fn paint_tile(ui: &mut Ui, size: Vec2, tile: &Tile, title_h: f32, text_h: f32) -
     }
     focus_ring(ui, &resp, rect);
     let (on, label) = (tile.on, tr(tile.label));
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, resp.enabled(), on, label.clone()));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, resp.enabled(), on, label.clone()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -480,7 +448,7 @@ pub fn text_box_menu(ctx: &egui::Context) {
     if cfg!(target_arch = "wasm32") {
         return;
     }
-    let (key, kept) = (egui::Id::new("text-box-menu"), egui::Id::new("text-box-selection"));
+    let (key, kept) = (egui::Id::unique("text-box-menu"), egui::Id::unique("text-box-selection"));
     // egui moves a box's cursor on any press, the right button's too, so the selection the menu
     // acts on is the one the focused box had before: kept from each frame the right button is left alone.
     let right = egui::PointerButton::Secondary;
@@ -488,7 +456,7 @@ pub fn text_box_menu(ctx: &egui::Context) {
         && let Some(id) = ctx.memory(|m| m.focused())
         && let Some(range) = TextEditState::load(ctx, id).and_then(|s| s.cursor.char_range())
     {
-        let password = ctx.output(|o| o.ime.is_some_and(|ime| ime.purpose == egui::IMEPurpose::Password));
+        let password = ctx.output(|o| o.ime.as_ref().is_some_and(|ime| ime.purpose == egui::IMEPurpose::Password));
         ctx.data_mut(|d| d.insert_temp(kept, (id, range, password)));
     }
     if ctx.input(|i| i.pointer.secondary_clicked())
@@ -538,7 +506,7 @@ fn text_box_under_pointer(ctx: &egui::Context) -> Option<egui::Id> {
 /// [`focus_ring`], faded in and out. Drawn once a frame, after the screens, because a field's
 /// own frame can't know it has focus.
 pub fn text_focus_ring(ctx: &egui::Context) {
-    let key = egui::Id::new("text-focus-ring");
+    let key = egui::Id::unique("text-focus-ring");
     let focused =
         ctx.memory(|m| m.focused()).filter(|id| ctx.text_edit_focused() && !ctx.data(|d| d.get_temp::<bool>(id.with("frameless-field")).unwrap_or(false)));
     // The field that had it last fades out.
@@ -656,7 +624,7 @@ impl egui::Widget for Button<'_> {
         }
         ui.painter().galley_with_override_text_color(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, fg);
         focus_ring(ui, &resp, rect);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, tr(label)));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tr(label)));
         if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
     }
 }
@@ -690,18 +658,12 @@ pub fn danger(ui: &mut Ui, icon: Option<&str>, label: &str) -> Response {
 
 /// A borderless text button in the accent colour.
 pub fn link(ui: &mut Ui, label: &str) -> Response {
-    let logical = tr(label);
-    let r = link_text(ui, RichText::new(crate::i18n::display(&logical).as_ref()));
-    crate::i18n::keep_logical_a11y(&r, &logical);
-    r
+    link_text(ui, RichText::new(tr(label)))
 }
 
 /// [`link`] at the size of the text beside it, so a link closing a line reads as part of it.
 pub fn link_sized(ui: &mut Ui, label: &str, size: f32) -> Response {
-    let logical = tr(label);
-    let r = link_text(ui, RichText::new(crate::i18n::display(&logical).as_ref()).size(size));
-    crate::i18n::keep_logical_a11y(&r, &logical);
-    r
+    link_text(ui, RichText::new(tr(label)).size(size))
 }
 
 /// [`link`] with its text styled by the caller (an id in the mono font), and not translated.
@@ -748,16 +710,16 @@ pub fn segmented_scaled(ui: &mut Ui, options: &[&str], selected: usize, height: 
     for (i, w) in widths.iter().enumerate() {
         let seg = egui::Rect::from_min_size(egui::pos2(x, rect.top() + pad), Vec2::new(*w, height - 2.0 * pad));
         let name = options.get(i).copied().unwrap_or_default();
-        let resp = ui.interact(seg, ui.id().with(("seg", name)), Sense::click());
+        let resp = ui.interact(seg, ui.scope_id().with(("seg", name)), Sense::click());
         let on = i == selected;
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, tr(name)));
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, tr(name)));
         segments.push((seg, resp));
         x += w;
     }
     // The row scopes its controls with push_id. Keep the same animation as the layout moves,
     // while letting rows with identical options slide independently.
     let before: f32 = widths.iter().take(selected).sum();
-    let slide = |part: &str, to: f32| ui.ctx().animate_value_with_time(ui.id().with(("seg-slide", part, options)), to, SLIDE);
+    let slide = |part: &str, to: f32| ui.ctx().animate_value_with_time(ui.scope_id().with(("seg-slide", part, options)), to, SLIDE);
     let (card_x, card_w) = (slide("x", before), slide("w", widths.get(selected).copied().unwrap_or_default()));
     let card = egui::Rect::from_min_size(egui::pos2(rect.left() + pad + card_x, rect.top() + pad), Vec2::new(card_w, height - 2.0 * pad));
     ui.painter().rect(card, t.radius_sm, t.field, Stroke::new(scale, t.card_border), egui::StrokeKind::Inside);
@@ -811,7 +773,7 @@ pub fn pill_sized(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, text_size: 
     ui.painter().rect_filled(rect, rect.height() / 2.0, bg);
     ui.painter().galley_with_override_text_color(rect.center() - g.size() / 2.0, g, fg);
     // Painted text: say it to screen readers too.
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
     resp
 }
 
@@ -826,7 +788,7 @@ pub fn status_chip(ui: &mut Ui, label: &str, fg: Color32, bg: Color32) -> Respon
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, t.radius, bg);
     ui.painter().galley_with_override_text_color(rect.center() - g.size() / 2.0, g, fg);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
     resp
 }
 
@@ -834,28 +796,26 @@ pub fn status_chip(ui: &mut Ui, label: &str, fg: Color32, bg: Color32) -> Respon
 pub fn confidence_badge(ui: &mut Ui, c: Option<Confidence>) -> Response {
     let col = confidence_color(c);
     let font = theme::medium(theme::CAPTION);
-    let logical = tr(confidence_label(c));
-    let g = ui.painter().layout_no_wrap(crate::i18n::display(&logical).into_owned(), font, col);
+    let g = ui.painter().layout_no_wrap(tr(confidence_label(c)), font, col);
     let size = Vec2::new(g.size().x + 26.0, g.size().y + 7.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     let bg = col.gamma_multiply(0.13);
     ui.painter().rect(rect, rect.height() / 2.0, bg, Stroke::new(1.0, col.gamma_multiply(0.45)), egui::StrokeKind::Inside);
     ui.painter().circle_filled(egui::pos2(rect.left() + 10.0, rect.center().y), 3.5, col);
     ui.painter().galley_with_override_text_color(egui::pos2(rect.left() + 18.0, rect.center().y - g.size().y / 2.0), g, col);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &logical));
     let tip = match c {
         Some(Confidence::Observed) => "Seen it: read directly from the file, page or capture.",
         Some(Confidence::Derived) => "Worked it out: computed step by step from things we saw.",
         Some(Confidence::Inferred) => "Best guess: a reasonable reading, but not proven.",
         None => "Unknown: we couldn't establish this yet.",
     };
-    crate::i18n::hover_text(resp, &tr(tip))
+    resp.on_hover_text(tr(tip))
 }
 
 /// A section caption in the label style, faint.
 pub fn caption(ui: &mut Ui, text: &str) {
     let t = Tokens::get(ui.ctx());
-    crate::i18n::rich_label(ui, &tr(text), |r| r.font(theme::medium(theme::LABEL)).color(t.text_faint));
+    ui.label(theme::label_text(&tr(text), theme::LABEL).color(t.text_faint));
 }
 
 /// A caption on the left and its value on the right, or the value on a line of its own when the
@@ -890,9 +850,9 @@ pub fn empty_state(ui: &mut Ui, icon: &str, title: &str, body: &str) {
         ui.painter().circle_filled(rect.center(), 22.0, t.raised);
         icons::paint(ui, rect, icon, theme::icon::XL, t.text_faint);
         ui.add_space(theme::space::SM);
-        crate::i18n::rich_label(ui, &tr(title), |r| r.font(theme::medium(theme::SMALL)).color(t.text_dim));
+        ui.label(RichText::new(tr(title)).font(theme::medium(theme::SMALL)).color(t.text_dim));
         if !body.is_empty() {
-            crate::i18n::rich_label(ui, &tr(body), |r| r.color(t.text_faint).size(theme::CAPTION));
+            ui.label(RichText::new(tr(body)).color(t.text_faint).size(theme::CAPTION));
         }
         ui.add_space(theme::space::MD);
     });
@@ -913,28 +873,20 @@ pub fn big_card(ui: &mut Ui, size: Vec2, icon: &str, title: &str, blurb: &str, b
     ui.painter().rect_filled(icon_rect, t.radius, t.accent_soft);
     icons::paint(ui, icon_rect, icon, theme::icon::XL, t.accent_ink);
     if let Some(b) = badge {
-        let logical_badge = tr(b);
-        let g = ui.painter().layout_no_wrap(crate::i18n::display(&logical_badge).into_owned(), theme::medium(theme::TINY), t.text_dim);
+        let g = ui.painter().layout_no_wrap(tr(b), theme::medium(theme::TINY), t.text_dim);
         let br = egui::Rect::from_min_size(egui::pos2(rect.right() - g.size().x - 34.0, rect.top() + 22.0), g.size() + Vec2::new(16.0, 8.0));
         ui.painter().rect_filled(br, t.r_sm(), t.hover);
         ui.painter().galley_with_override_text_color(br.center() - g.size() / 2.0, g, t.text_dim);
     }
     let title_pos = egui::pos2(rect.left() + 22.0, icon_rect.bottom() + 18.0);
     // Titles wrap: the display face is wide, and translations are longer.
-    let rtl = crate::i18n::is_rtl();
-    let max_w = rect.width() - 44.0;
-    let g_wrap = if rtl { f32::INFINITY } else { max_w };
-    let logical_title = tr(title);
-    let title_shown = crate::i18n::wrapped_visual_lines(ui.ctx(), rtl, &logical_title, theme::semibold(theme::CARD), max_w);
-    let title_g = theme::heading_galley(ui.painter(), title_shown, theme::CARD, t.text, g_wrap);
+    let title_g = theme::heading_galley(ui.painter(), tr(title), theme::CARD, t.text, rect.width() - 44.0);
     let title_h = title_g.size().y;
     ui.painter().galley(title_pos, title_g, t.text);
-    let blurb_font = egui::FontId::proportional(theme::SMALL);
-    let blurb_shown = crate::i18n::wrapped_visual_lines(ui.ctx(), rtl, &tr(blurb), blurb_font.clone(), max_w);
-    let wrap = ui.painter().layout(blurb_shown, blurb_font, t.text_dim, g_wrap);
+    let wrap = ui.painter().layout(tr(blurb), egui::FontId::proportional(theme::SMALL), t.text_dim, rect.width() - 44.0);
     ui.painter().galley(title_pos + Vec2::new(0.0, title_h + 8.0), wrap, t.text_dim);
     focus_ring(ui, &resp, rect);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &logical_title));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(title)));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -951,7 +903,7 @@ pub fn glossary_word(ui: &mut Ui, word: &str, meaning: &str, font: egui::FontId)
     }
     resp.on_hover_ui(|ui| {
         ui.label(RichText::new(word.trim()).font(theme::semibold(theme::SMALL)));
-        crate::i18n::label(ui, &tr(meaning));
+        ui.label(tr(meaning));
     })
 }
 
@@ -1012,7 +964,7 @@ impl egui::Widget for ProgressBar {
         let (rect, response) = ui.allocate_exact_size(self.size, Sense::hover());
         let fraction = self.fraction.filter(|f| f.is_finite()).map(|f| f.clamp(0.0, 1.0));
         response.widget_info(|| {
-            let mut info = egui::WidgetInfo::new(egui::WidgetType::ProgressIndicator);
+            let mut info = egui::WidgetInfo::new(egui::Role::ProgressIndicator);
             info.value = fraction.map(|f| f64::from(f) * 100.0);
             info
         });
@@ -1069,7 +1021,7 @@ impl egui::Widget for Spinner {
     fn ui(self, ui: &mut Ui) -> Response {
         let size = self.size.unwrap_or_else(|| ui.style().spacing.interact_size.y);
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-        response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ProgressIndicator));
+        response.widget_info(|| egui::WidgetInfo::new(egui::Role::ProgressIndicator));
         if ui.is_rect_visible(rect) {
             let color = self.color.unwrap_or_else(|| ui.visuals().strong_text_color());
             let radius = (rect.height().min(rect.width()) / 2.0) - 2.0;
@@ -1138,7 +1090,7 @@ pub fn working_since(ui: &mut Ui, title: &str, detail: Option<&str>, began: Opti
     let t = Tokens::get(ui.ctx());
     let now = ui.input(|i| i.time);
     // The clock restarts when the row wasn't on screen a moment ago.
-    let id = ui.id().with("working-since");
+    let id = ui.scope_id().with("working-since");
     let (since, seen) = ui.data(|d| d.get_temp::<(f64, f64)>(id)).unwrap_or((now, now));
     let since = if now - seen > 1.0 { now } else { since };
     ui.data_mut(|d| d.insert_temp(id, (since, now)));
@@ -1163,11 +1115,9 @@ pub fn working_since(ui: &mut Ui, title: &str, detail: Option<&str>, began: Opti
             ui.add_space(theme::space::XS);
             ui.vertical(|ui| {
                 ui.set_max_width((ui.available_width() - clock_width - ui.spacing().item_spacing.x).max(0.0));
-                crate::i18n::rich_label(ui, &tr(title), |r| r.font(theme::semibold(theme::BODY)).color(t.text));
+                ui.label(RichText::new(tr(title)).font(theme::semibold(theme::BODY)).color(t.text));
                 if !sub.is_empty() {
-                    crate::i18n::wrapped_label(ui, &sub, egui::FontId::proportional(theme::SMALL), |r| {
-                        r.color(t.text_dim).line_height(Some(theme::leading(theme::SMALL)))
-                    });
+                    ui.add(egui::Label::new(RichText::new(sub).color(t.text_dim).size(theme::SMALL).line_height(Some(theme::leading(theme::SMALL)))).wrap());
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1200,7 +1150,7 @@ mod tests {
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 300.0)).build_ui_state(
             |ui, text: &mut String| {
                 ui.label("Not a box");
-                ui.add(egui::TextEdit::singleline(text).id(egui::Id::new("key")).hint_text("Key"));
+                ui.add(egui::TextEdit::singleline(text).id(egui::Id::unique("key")).hint_text("Key"));
                 text_box_menu(ui.ctx());
             },
             String::new(),
@@ -1218,7 +1168,7 @@ mod tests {
             asked |= h.output().viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::RequestPaste));
         }
         assert!(asked, "the window is asked for the clipboard's text");
-        assert!(h.ctx.memory(|m| m.has_focus(egui::Id::new("key"))), "the box has the focus the paste goes to");
+        assert!(h.ctx.memory(|m| m.has_focus(egui::Id::unique("key"))), "the box has the focus the paste goes to");
         assert!(h.query_by_label("Paste").is_none(), "the menu closes");
     }
 
@@ -1229,15 +1179,15 @@ mod tests {
         use egui_kittest::kittest::Queryable;
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 300.0)).build_ui_state(
             |ui, (text, secret): &mut (String, String)| {
-                ui.add(egui::TextEdit::singleline(text).id(egui::Id::new("text")));
-                ui.add(egui::TextEdit::singleline(secret).id(egui::Id::new("secret")).password(true));
+                ui.add(egui::TextEdit::singleline(text).id(egui::Id::unique("text")).hint_text("Text"));
+                ui.add(egui::TextEdit::singleline(secret).id(egui::Id::unique("secret")).hint_text("Secret").password(true));
                 text_box_menu(ui.ctx());
             },
             ("hello world".to_string(), "sk-secret".to_string()),
         );
         h.run();
         let select_all = |h: &mut egui_kittest::Harness<'_, (String, String)>, id: &str| {
-            let id = egui::Id::new(id);
+            let id = egui::Id::unique(id);
             h.ctx.memory_mut(|m| m.request_focus(id));
             h.run();
             let mut state = egui::text_edit::TextEditState::load(&h.ctx, id).unwrap();
@@ -1255,7 +1205,7 @@ mod tests {
             asked |= h.output().viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::RequestCopy));
         }
         assert!(asked, "Copy asks the window to copy");
-        let range = egui::text_edit::TextEditState::load(&h.ctx, egui::Id::new("text")).and_then(|s| s.cursor.char_range()).unwrap();
+        let range = egui::text_edit::TextEditState::load(&h.ctx, egui::Id::unique("text")).and_then(|s| s.cursor.char_range()).unwrap();
         assert!(!range.is_empty(), "the selection made before the right-click is what's copied");
 
         select_all(&mut h, "secret");

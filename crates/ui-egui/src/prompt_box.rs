@@ -175,7 +175,7 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
                                 let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(TILE), egui::Sense::hover());
                                 egui::Image::new((tex.id(), rect.size())).uv(middle(tex.size_vec2())).corner_radius(t.r_lg()).paint_at(ui, rect);
                                 ui.painter().rect_stroke(rect, t.r_lg(), egui::Stroke::new(1.0, t.card_border), egui::StrokeKind::Inside);
-                                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Image, true, &name));
+                                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &name));
                                 resp.on_hover_ui(|ui| {
                                     ui.add(egui::Image::new((tex.id(), fit(tex.size_vec2(), PREVIEW_HOVER))));
                                     ui.label(RichText::new(p.display().to_string()).size(theme::CAPTION));
@@ -212,9 +212,7 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
                 });
                 // Nothing here turns a video into pictures: say so where it's attached.
                 if attachments.iter().any(|p| craft_anything_engine::workspace::is_video(p)) {
-                    crate::i18n::rich_label(ui, &tr("The builder gets videos as files, not as pictures of their frames."), |r| {
-                        r.size(theme::CAPTION).color(t.text_dim)
-                    });
+                    ui.label(RichText::new(tr("The builder gets videos as files, not as pictures of their frames.")).size(theme::CAPTION).color(t.text_dim));
                 }
                 ui.add_space(theme::space::SM);
             }
@@ -285,7 +283,7 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
             }
             // Hint: available slash commands when typing one.
             if text.trim_start().starts_with('/') && !text.trim().contains(' ') {
-                crate::i18n::rich_label(ui, &format!("{} {}", tr("Commands:"), crate::slash::names()), |r| r.size(theme::CAPTION).color(t.text_faint));
+                ui.label(RichText::new(format!("{} {}", tr("Commands:"), crate::slash::names())).size(theme::CAPTION).color(t.text_faint));
             }
             ui.add_space(theme::space::XS);
             ui.horizontal(|ui| {
@@ -294,7 +292,7 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
                 {
                     out.attach = true;
                 }
-                crate::i18n::rich_label(ui, &tr("Enter to send · Shift+Enter for a new line"), |r| r.size(theme::CAPTION).color(t.text_faint));
+                ui.label(RichText::new(tr("Enter to send · Shift+Enter for a new line")).size(theme::CAPTION).color(t.text_faint));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if b.send {
                         let ready = !text.trim().is_empty();
@@ -403,8 +401,8 @@ fn send_button(ui: &mut Ui, ready: bool) -> egui::Response {
     ui.painter().rect_filled(rect, t.radius, fill);
     icons::paint(ui, rect, "send", theme::icon::MD, if ready { t.on_accent } else { t.text_faint });
     widgets::focus_ring(ui, &resp, rect);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("Send (Enter)")));
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::display(&tr("Send (Enter)")).as_ref())
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Send (Enter)")));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr("Send (Enter)"))
 }
 
 /// "(2 pictures attached)", "(1 video attached)" or "(1 picture and 1 video attached)" for the

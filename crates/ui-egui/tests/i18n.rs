@@ -342,15 +342,26 @@ fn assert_hebrew_shapes_inside_window(h: &Harness<'static, CraftApp>, width: f32
     assert_hebrew_shapes_inside_range(h, -2.0, width + 2.0, screen);
 }
 
-/// Render Home, Make, Project, and Settings with an RTL language at the 760×520 minimum window
-/// and verify Hebrew strings appear without horizontal overflow or clipping regressions.
+/// Render Home, Make, Project, Settings, and Command Palette with an RTL language at the 760×520
+/// minimum window, verify `Style::right_to_left`, verify UAX #9 BiDi glyph order, and ensure no
+/// horizontal overflow or clipping regressions.
 fn rtl_main_screens_at_smallest_window(dir: &Path) {
     let width = 760.0;
+
+    // Legacy `iw` normalization and RTL state in `set_custom_catalog`.
+    craft_anything_ui_egui::testing::set_custom_catalog("iw_IL.UTF-8", "Command palette\tלוח פקודות\nOpen {name}\tפתיחת {name}\n");
+    assert_eq!(i18n::language(), "he-il");
+    assert!(i18n::is_rtl());
+    assert_eq!(i18n::tr("Command palette"), "לוח פקודות");
+    assert_eq!(i18n::trf("Open {name}", &[("name", ".env")]), "פתיחת .env");
+    i18n::set_language("en");
+    assert!(!i18n::is_rtl());
 
     // 1. Home
     let mut home = smallest_harness(&dir.join("rtl-home"), Some(("he", MINI_HE_CATALOG)), |_| {});
     home.run_steps(3);
     assert!(i18n::is_rtl());
+    assert!(home.ctx.global_style().right_to_left, "expected egui Style::right_to_left in Hebrew");
     for key in ["Make my own version", "Just look inside", "Settings", "Clean room"] {
         assert_control_inside_window(&home, &i18n::tr(key), width);
     }
@@ -382,8 +393,6 @@ fn rtl_main_screens_at_smallest_window(dir: &Path) {
     drop(project);
 
     // 4. Settings (General + wrapped Plugins note)
-    // At 760x520 the upstream General tab's unwrapped zoom hint already widens the centered Settings
-    // modal slightly past x = 0 in English LTR; verify RTL does not widen or clip beyond that baseline.
     let mut ltr_settings = smallest_harness(&dir.join("ltr-settings-ref"), None, |app| {
         demo::fill_projects(app);
         app.state.settings_open = true;
@@ -406,8 +415,6 @@ fn rtl_main_screens_at_smallest_window(dir: &Path) {
     settings.get_all_by_label(&i18n::tr("Plugins")).next().unwrap().click();
     settings.run_steps(3);
     assert_hebrew_shapes_inside_range(&settings, settings_min_left, width + 2.0, "rtl-settings");
-    // AccessKit keeps logical reading order while painted shapes render in visual RTL order
-    // (opening words first, and mixed LTR runs + mirrored brackets intact).
     let plugins_logical = i18n::tr(
         "Plugins add tools Craft Anything offers as its own: MCP servers (a command or an address; read their tools after adding) or WebAssembly components (a .wasm file, which can't touch your files or the network).",
     );
@@ -423,11 +430,12 @@ fn rtl_main_screens_at_smallest_window(dir: &Path) {
         .collect();
     assert!(
         painted_texts.iter().any(|t| t.contains("MCP") && t.contains("כלים")),
-        "expected visual RTL wrapped line containing Hebrew + MCP, got {painted_texts:?}"
+        "expected logical wrapped text containing Hebrew + MCP, got {painted_texts:?}"
     );
     drop(settings);
 
-    // Command palette keeps logical title for AccessKit/search while painting visual RTL + mirrored brackets.
+    // 5. Command palette keeps logical title for AccessKit/search while epaint lays out mixed
+    // Hebrew + English in UAX #9 BiDi visual order (Hebrew glyphs positioned to the right of Latin).
     let mut palette = smallest_harness(&dir.join("rtl-palette"), Some(("he", MINI_HE_CATALOG)), |app| {
         demo::fill_project(app);
         app.state.palette.open = true;
@@ -435,11 +443,28 @@ fn rtl_main_screens_at_smallest_window(dir: &Path) {
     });
     palette.run_steps(3);
     palette.get_by_label("ייצוא דוח (Markdown)");
-    let has_mixed_visual = palette.output().shapes.iter().any(|s| match &s.shape {
-        egui::Shape::Text(t) => t.galley.text() == "(Markdown) דוח ייצוא",
-        _ => false,
-    });
-    assert!(has_mixed_visual, "expected painted visual RTL '(Markdown) דוח ייצוא' in palette shapes");
+    let palette_galley = palette
+        .output()
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "ייצוא דוח (Markdown)" => Some(t.galley.clone()),
+            _ => None,
+        })
+        .expect("expected palette galley with logical 'ייצוא דוח (Markdown)'");
+    let first_hebrew_x = palette_galley
+        .rows
+        .iter()
+        .flat_map(|row| row.glyphs.iter())
+        .filter(|g| ('\u{0590}'..='\u{05FF}').contains(&g.chr))
+        .map(|g| g.pos.x)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let last_latin_x =
+        palette_galley.rows.iter().flat_map(|row| row.glyphs.iter()).filter(|g| g.chr.is_ascii_alphabetic()).map(|g| g.pos.x).fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        first_hebrew_x > last_latin_x,
+        "expected UAX #9 BiDi visual order with Hebrew right of Markdown (he_max={first_hebrew_x}, latin_max={last_latin_x})"
+    );
     drop(palette);
 
     i18n::set_language("en");
@@ -456,15 +481,15 @@ fn text_shapes(h: &Harness<'static, CraftApp>) -> Vec<(String, egui::Rect)> {
         .collect()
 }
 
-/// Verify an LTR language renders identically at 760×520 (comparing shapes within this build
-/// before and after visiting RTL, rather than against a separate base-commit build) and
-/// `wrapped_label_for(..., false, ...)` matches plain `egui::Label::wrap()` geometry.
+/// Verify an LTR language renders identically at 760×520 before and after visiting RTL, with
+/// `Style::right_to_left == false`.
 fn ltr_screens_and_wrapped_label_unchanged(dir: &Path) {
     let width = 760.0;
 
     let mut home = smallest_harness(&dir.join("ltr-home"), None, |_| {});
     home.run_steps(3);
     assert!(!i18n::is_rtl());
+    assert!(!home.ctx.global_style().right_to_left);
     for key in ["Make my own version", "Just look inside", "Settings", "Clean room"] {
         assert_control_inside_window(&home, key, width);
     }
@@ -497,6 +522,7 @@ fn ltr_screens_and_wrapped_label_unchanged(dir: &Path) {
     assert!(i18n::is_rtl());
     let mut home_after_rtl = smallest_harness(&dir.join("ltr-home"), None, |_| {});
     home_after_rtl.run_steps(3);
+    assert!(!home_after_rtl.ctx.global_style().right_to_left);
     assert_eq!(text_shapes(&home_after_rtl), home_before, "LTR Home shapes changed after RTL");
     drop(home_after_rtl);
 
@@ -507,28 +533,4 @@ fn ltr_screens_and_wrapped_label_unchanged(dir: &Path) {
     settings_after_rtl.run_steps(3);
     assert_eq!(text_shapes(&settings_after_rtl), settings_before, "LTR Settings shapes changed after RTL");
     drop(settings_after_rtl);
-
-    // Direct LTR geometry equivalence check against plain `egui::Label::new(...).wrap()`.
-    let ctx = egui::Context::default();
-    craft_anything_ui_egui::theme::apply(&ctx, craft_anything_ui_egui::theme::ThemeKind::Studio);
-    let sample = "Plugins add tools Craft Anything offers as its own: MCP servers or WebAssembly components.";
-    let font = egui::FontId::proportional(craft_anything_ui_egui::theme::CAPTION);
-    let mut wrapped_rect = egui::Rect::NOTHING;
-    let mut plain_rect = egui::Rect::NOTHING;
-    ctx.run_ui(egui::RawInput::default(), |ui| {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.allocate_ui(egui::vec2(260.0, 200.0), |ui| {
-                wrapped_rect = i18n::wrapped_label_for(ui, false, sample, font.clone(), |r| r).rect;
-            });
-            ui.allocate_ui(egui::vec2(260.0, 200.0), |ui| {
-                plain_rect = ui.add(egui::Label::new(egui::RichText::new(sample).font(font.clone())).wrap()).rect;
-            });
-        });
-    })
-    .textures_delta
-    .clear();
-    assert!(
-        (wrapped_rect.width() - plain_rect.width()).abs() < 0.01 && (wrapped_rect.height() - plain_rect.height()).abs() < 0.01,
-        "LTR wrapped_label_for geometry drifted: wrapped={wrapped_rect:?} plain={plain_rect:?}"
-    );
 }

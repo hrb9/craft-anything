@@ -6,7 +6,7 @@ use crate::state::{Modal, Screen};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, Pick, Route, icons, widgets};
 use craft_anything_engine::Consent;
-use egui::{Ui, Vec2};
+use egui::{RichText, Ui, Vec2};
 use serde_json::json;
 
 /// Tools that open a website, best first.
@@ -71,24 +71,24 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
     let Some(modal) = app.state.modal.clone() else {
         // Closed, however it was: the website field is focused again when it next opens.
         ctx.data_mut(|d| {
-            d.remove::<bool>(egui::Id::new("website-dialog-focused"));
-            d.insert_temp(egui::Id::new("craft-modal-open"), false);
+            d.remove::<bool>(egui::Id::unique("website-dialog-focused"));
+            d.insert_temp(egui::Id::unique("craft-modal-open"), false);
         });
         return;
     };
     // A fresh area per opening: the shared area's size from the last dialog would otherwise cap
     // this one's scroll viewport and clip a row that fits.
-    let was_open = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("craft-modal-open")).unwrap_or(false));
+    let was_open = ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("craft-modal-open")).unwrap_or(false));
     let generation = ctx.data_mut(|d| {
-        let mut generation = d.get_temp::<u64>(egui::Id::new("craft-modal-generation")).unwrap_or(0);
+        let mut generation = d.get_temp::<u64>(egui::Id::unique("craft-modal-generation")).unwrap_or(0);
         if !was_open {
             generation = generation.wrapping_add(1);
-            d.insert_temp(egui::Id::new("craft-modal-generation"), generation);
+            d.insert_temp(egui::Id::unique("craft-modal-generation"), generation);
         }
-        d.insert_temp(egui::Id::new("craft-modal-open"), true);
+        d.insert_temp(egui::Id::unique("craft-modal-open"), true);
         generation
     });
-    let modal_id = egui::Id::new(("craft-modal", generation));
+    let modal_id = egui::Id::unique(("craft-modal", generation));
     let t = Tokens::get(ctx);
     let width = modal_width(&modal);
     let max_h = (ctx.content_rect().height() - 2.0 * theme::space::XL - 2.0 * theme::space::LG).max(120.0);
@@ -117,16 +117,16 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                             ui.painter().rect_filled(rect, t.radius, t.accent_soft);
                             icons::paint(ui, rect, icon, theme::icon::XL, t.accent_ink);
                             ui.add_space(theme::space::MD);
-                            crate::i18n::heading(ui, &tr(title), theme::SECTION);
+                            ui.label(theme::heading(tr(title), theme::SECTION));
                             ui.add_space(theme::space::XS);
-                            crate::i18n::rich_label(ui, &tr(body), |r| r.color(t.text_dim));
+                            ui.label(RichText::new(tr(body)).color(t.text_dim));
                             ui.add_space(theme::space::LG);
                             if widgets::primary(ui, "Got it").clicked() {
                                 close = true;
                             }
                         }
                         Modal::Website => {
-                            crate::i18n::heading(ui, &tr("Look at a website"), theme::SECTION);
+                            ui.label(theme::heading(tr("Look at a website"), theme::SECTION));
                             ui.add_space(theme::space::SM);
                             let r = ui.add(
                                 egui::TextEdit::singleline(&mut app.state.url_input)
@@ -136,7 +136,7 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                             );
                             widgets::named(r.clone(), "Website address");
                             // Ready to type into as the dialog opens.
-                            let opened = egui::Id::new("website-dialog-focused");
+                            let opened = egui::Id::unique("website-dialog-focused");
                             if !ui.data(|d| d.get_temp::<bool>(opened).unwrap_or(false)) {
                                 r.request_focus();
                                 ui.data_mut(|d| d.insert_temp(opened, true));
@@ -167,8 +167,8 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                         }
                         Modal::Tutorial(i) => {
                             if let Some((_, title, blurb, steps)) = TUTORIALS.get(*i) {
-                                crate::i18n::heading(ui, &tr(title), theme::SECTION);
-                                crate::i18n::rich_label(ui, &tr(blurb), |r| r.color(t.text_dim));
+                                ui.label(theme::heading(tr(title), theme::SECTION));
+                                ui.label(RichText::new(tr(blurb)).color(t.text_dim));
                                 ui.add_space(theme::space::MD);
                                 for (n, s) in steps.iter().enumerate() {
                                     ui.horizontal(|ui| {
@@ -181,7 +181,7 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                                             theme::semibold(theme::CAPTION),
                                             t.accent_ink,
                                         );
-                                        crate::i18n::wrapped_label(ui, &tr(s), egui::TextStyle::Body.resolve(ui.style()), |r| r);
+                                        ui.add(egui::Label::new(tr(s)).wrap());
                                     });
                                     ui.add_space(theme::space::XS);
                                 }
@@ -220,7 +220,7 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                         Modal::Requests => crate::requests_ui::list(app, ui, &mut close),
                         Modal::About => {
                             ui.label(theme::heading("Craft Anything", theme::SECTION));
-                            crate::i18n::rich_label(ui, &format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")), |r| r.color(t.text_dim));
+                            ui.label(RichText::new(format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION"))).color(t.text_dim));
                             ui.add_space(theme::space::MD);
                             if widgets::primary(ui, "Close").clicked() {
                                 close = true;
@@ -229,7 +229,7 @@ pub fn modals(app: &mut CraftApp, ctx: &egui::Context) {
                     }
                 });
             // The layout regression checks the dialog's own viewport, not only the window.
-            ui.data_mut(|d| d.insert_temp(egui::Id::new("craft-modal-clip"), scroll.inner_rect));
+            ui.data_mut(|d| d.insert_temp(egui::Id::unique("craft-modal-clip"), scroll.inner_rect));
         });
     if resp.should_close() {
         dismiss(app);
