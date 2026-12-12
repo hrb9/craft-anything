@@ -174,7 +174,7 @@ Ask the person	לשאול את המשתמש
 Ask: "How does the % key work?"	שאלה: "איך פועל מקש ה-%?"
 Ask: "Is it safe to run?"	שאלה: "האם בטוח להפעיל את זה?"
 Ask: "What does it send over the internet?"	שאלה: "מה הוא שולח דרך האינטרנט?"
-Asking for its models…	מבקש את המודלים שלו…
+Asking for its models…	בקשת המודלים שלו…
 Asset catalog	קטלוג נכסים
 At most this many rounds of fixes after the first build.	לכל היותר מספר זה של סבבי תיקונים לאחר הבנייה הראשונה.
 Attach pictures	צירוף תמונות
@@ -311,7 +311,7 @@ Coverage unknown	כיסוי לא ידוע
 Craft Anything	Craft Anything
 Craft Anything can't build with {engine}, so Unity is the closest match.	Craft Anything לא יכול לבנות עם {engine}, ולכן Unity היא ההתאמה הקרובה ביותר.
 Craft Anything or the computer closed while it was working. Everything so far is kept; Continue picks up where it stopped.	Craft Anything או המחשב נסגרו בזמן העבודה. כל מה שבוצע עד כה נשמר; לחיצה על "המשך" תמשיך מהנקודה שבה זה נעצר.
-Craft Anything reads its code and files with every tool it has. For your private use.	Craft Anything קורא את הקוד והקבצים שלו באמצעות כל הכלים שברשותו. לשימושך הפרטי.
+Craft Anything reads its code and files with every tool it has. For your private use.	Craft Anything קורא את הקוד והקבצים שלו באמצעות כל הכלים שברשותו. לשימוש פרטי.
 Craft Anything reads the original's code, files and page source with every tool it has, and with Ghidra when it's installed.	Craft Anything קורא את הקוד, הקבצים וקוד המקור של הדף של המקור באמצעות כל הכלים שברשותו, ועם Ghidra כשהיא מותקנת.
 Craft Anything report.md	דוח Craft Anything.md
 Craft Anything's records, checks and anything it built in app/ are deleted. Your own files in the folder stay as they are.	הרישומים, הבדיקות וכל מה ש-Craft Anything בנה בתיקיית app/ נמחקים. הקבצים המקוריים בתיקייה נשארים כפי שהם.
@@ -806,9 +806,9 @@ Open the installer app	פתיחת תוכנית ההתקנה
 Open the website	פתיחת האתר
 Open {name}	פתיחת {name}
 Opened {name}	{name} נפתח
-Opened {name}. Taking a first look…	{name} נפתח. מבצע בדיקה ראשונית…
+Opened {name}. Taking a first look…	{name} נפתח. בדיקה ראשונית…
 Opened {}	{} נפתח
-Opening {name}…	פותח את {name}…
+Opening {name}…	פתיחת {name}…
 Open…	פתיחה…
 Or type your answer…	או להקליד תשובה…
 Original	מקור
@@ -825,7 +825,7 @@ Paste your API key (kept in your system keychain)	הדבקת מפתח ה-API (נ
 Paste your {name} key	הדבקת מפתח ה-{name}
 Path	נתיב
 Pause	השהיה
-Pausing…	משהה…
+Pausing…	השהיה…
 Pause the build first, then delete the project.	יש להשהות תחילה את הבנייה, ולאחר מכן למחוק את הפרויקט.
 Pause the build first.	יש להשהות תחילה את הבנייה.
 Paused	מושהה
@@ -1058,8 +1058,8 @@ Start building	התחלת בנייה
 Start from them	התחלה מהם
 Start it	התחלה
 Start with Simple mode; you can set up AI later in Settings.	התחלה במצב פשוט; ניתן להגדיר AI מאוחר יותר בהגדרות.
-Starting…	מתחיל…
-Starting… it opens in its own window.	מתחיל… נפתח בחלון משלו.
+Starting…	הפעלה…
+Starting… it opens in its own window.	הפעלה… נפתח בחלון משלו.
 Still working. Bigger jobs can take a few minutes.	עדיין עובד. משימות גדולות יותר עשויות להימשך כמה דקות.
 Stop	עצירה
 Stop a pinned build	עצירת בנייה מוצמדת
@@ -1430,7 +1430,7 @@ Window	חלון
 Help	עזרה
 Command palette	לוח פקודות
 Craft Anything on GitHub	Craft Anything ב-GitHub
-Report a problem…	דווח על בעיה…
+Report a problem…	דיווח על בעיה…
 Quit Craft Anything	יציאה מ-Craft Anything
 About Craft Anything	אודות Craft Anything
 Services	שירותים
@@ -1482,7 +1482,7 @@ The update failed: {error}	העדכון נכשל: {error}
 The update worker stopped unexpectedly. Try checking again.	תהליך העדכון נעצר באופן בלתי צפוי. ניתן לנסות לבדוק שוב.
 This installation is managed externally. Update it with its package manager or open Releases.	התקנה זו מנוהלת חיצונית. יש לעדכן אותה באמצעות מנהל החבילות שלה או לפתוח את המהדורות.
 Update and restart	עדכון והפעלה מחדש
-Update ready. Restarting…	העדכון מוכן. מפעיל מחדש…
+Update ready. Restarting…	העדכון מוכן. הפעלה מחדש…
 Updated to {version}.	עודכן לגרסה {version}.
 Use Releases or your package manager to update this installation.	יש להשתמש במהדורות (Releases) או במנהל החבילות כדי לעדכן התקנה זו.
 You're up to date.	הגרסה המותקנת עדכנית.
